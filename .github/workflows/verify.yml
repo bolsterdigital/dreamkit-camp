@@ -1,0 +1,279 @@
+# Stable required check. Full verification on every ready product PR, with a
+# fast draft pass and full fallback if a main push has no exact PR proof.
+name: verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  # A shared main group would discard pending pushes even with cancellation off.
+  group: verify-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        name: Determine verification scope
+        run: node scripts/ci/scope.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.scope.outputs.scope == 'full' || steps.scope.outputs.scope == 'draft'
+        with:
+          node-version: 22
+          cache: npm
+      - id: dependencies
+        if: steps.scope.outputs.scope == 'full' || steps.scope.outputs.scope == 'draft'
+        run: npm ci
+      - id: quick
+        if: steps.scope.outputs.scope == 'full' || steps.scope.outputs.scope == 'draft'
+        run: npm run verify
+      - id: webkit
+        if: steps.scope.outputs.scope == 'full'
+        run: npx playwright install --with-deps webkit
+      - id: werkgrens
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-werkgrens.mjs
+      # The hosted Ubuntu image already includes Chrome for Playwright.
+      - id: startpagina
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-startpagina.mjs
+      - id: inbox
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-inbox.mjs
+      - id: dreamkit-profiel
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-dreamkit-profiel.mjs
+      - id: dreamkit-menu
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-dreamkit-menu.mjs
+      - id: passages
+        if: steps.scope.outputs.scope == 'full'
+        run: npm run test:passages
+      - id: passageconcepten
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-passageconcepten.mjs
+      - id: reactielinks
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-reactielinks.mjs
+      - id: reactievermeldingen
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-reactievermeldingen.mjs
+      - id: actiegroepen
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-actiegroepen.mjs
+      - id: concepten
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-concepten.mjs
+      - id: documentblokken
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-documentblokken.mjs
+      - id: kanttekeningen
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-kanttekeningen.mjs --chrome
+      - id: paginaverwijzingen
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-paginaverwijzingen.mjs --chrome
+      - id: beeldblokken
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-beeldblokken.mjs --chrome
+      - id: paginavermeldingen
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-paginavermeldingen.mjs --chrome
+      - id: persoonlijke-concepten
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-persoonlijke-concepten.mjs --chrome
+      - id: bewaarstatus
+        if: steps.scope.outputs.scope == 'full'
+        run: |
+          node scripts/verifieer-bewaarstatus.mjs
+          node scripts/verifieer-gericht-delen.mjs
+      - id: volgen
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-volgen.mjs
+      - id: verzoeken
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-verzoeken.mjs
+      - id: afbeeldingen
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-afbeeldingen.mjs
+      - id: videobijlage
+        if: steps.scope.outputs.scope == 'full'
+        run: npm run test:videobijlage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: reactielinks
+          path: .scratch/sam83/chrome/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: reactievermeldingen
+          path: .scratch/vermeldingen/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: passagegesprekken
+          path: |
+            .scratch/sam81/chrome/
+            .scratch/sam76/
+            .scratch/sam77/chrome-*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: meldingen
+          path: .scratch/sam72/
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: dreamkit-profiel
+          path: .scratch/sam73/
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: dreamkit-menu
+          path: .scratch/sam79/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: actiegroepen
+          path: .scratch/sam31/ui/
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: concepten
+          path: .scratch/sam53/ui/
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: documentblokken
+          path: .scratch/sam35/ui/
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: volgen
+          path: .scratch/sam60/
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: verzoeken
+          path: .scratch/sam97/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: afbeeldingen
+          path: .scratch/sam103/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: pagina-editor
+          path: .scratch/sam118/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: paginaverwijzingen
+          path: .scratch/sam109/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: beeldblokken
+          path: .scratch/sam111/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: paginavermeldingen
+          path: .scratch/sam110/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: persoonlijke-concepten
+          path: .scratch/sam112/ui/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
+        with:
+          name: bewaarstatus
+          path: .scratch/sam119/*.png
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: ignore
+      - name: Require actual verification for this scope
+        if: always()
+        env:
+          STEP_RESULTS: ${{ toJSON(steps) }}
+          VERIFY_SCOPE: ${{ steps.scope.outputs.scope }}
+        run: node scripts/ci/gate.mjs
+      - name: Write full PR tree proof
+        if: github.event_name == 'pull_request' && steps.scope.outputs.scope == 'full'
+        run: node scripts/ci/scope.mjs receipt "$RUNNER_TEMP/proof.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'pull_request' && steps.scope.outputs.scope == 'full'
+        with:
+          name: verify-proof-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proof.json
+          if-no-files-found: error
+          retention-days: 7

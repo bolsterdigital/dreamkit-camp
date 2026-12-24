@@ -1,0 +1,17 @@
+{
+  "contract": "rich-document/1",
+  "columns": [
+    { "title": "Doel", "text": "Kies een zaal voor de bijeenkomst." },
+    { "title": "Peildatum", "text": "De stand is die van maandagochtend." },
+    { "title": "Volgende stap", "text": "Vraag de beheerder om bevestiging." }
+  ],
+  "table": {
+    "headers": ["Zaal", "Stand"],
+    "rows": [
+      { "room": "Noord", "status": { "meaning": "positive", "label": "Vrij" } },
+      { "room": "Zuid", "status": { "meaning": "negative", "label": "Bezet" } },
+      { "room": "West", "status": { "meaning": "unknown", "label": "Onbekend" } }
+    ]
+  },
+  "sentence": ["Zaal Noord is voorlopig ", { "meaning": "positive", "label": "vrij" }, "."]
+}

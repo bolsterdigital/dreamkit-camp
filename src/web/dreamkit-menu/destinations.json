@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "order": ["portal", "docs", "support"],
+  "links": {
+    "support": {
+      "href": "https://support.dreamkit.eu/",
+      "label": { "nl": "Support", "en": "Support" },
+      "description": { "nl": "Vragen stellen en volgen", "en": "Ask and follow up on questions" }
+    },
+    "portal": {
+      "href": "https://portal.dreamkit.eu/",
+      "label": { "nl": "Portaal", "en": "Portal" },
+      "description": { "nl": "Projecten en facturen", "en": "Projects and invoices" }
+    },
+    "docs": {
+      "href": "https://docs.dreamkit.eu/",
+      "label": { "nl": "Docs", "en": "Docs" },
+      "description": { "nl": "Handleidingen en Academy", "en": "Guides and Academy" }
+    }
+  }
+}

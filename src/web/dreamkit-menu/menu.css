@@ -1,0 +1,288 @@
+.dreamkit-menu {
+  position: relative;
+  color: var(--color-text-primary, #191b25);
+}
+
+.dreamkit-menu summary,
+.dreamkit-menu__panel a {
+  box-sizing: border-box;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0.35em 0.65em;
+  color: inherit;
+}
+
+.dreamkit-menu summary {
+  display: list-item;
+  align-content: center;
+  border: 1px solid var(--color-border, #b3b6c1);
+  border-radius: 0.4em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dreamkit-menu__panel {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  inline-size: min(18rem, calc(100vw - 16px));
+  max-block-size: min(26rem, 55dvh);
+  overflow-y: auto;
+  padding: 0.35em;
+  border: 1px solid var(--color-border, #b3b6c1);
+  border-radius: 0.4em;
+  background: var(--color-bg-surface, white);
+  box-shadow: 0 0.3em 1em rgb(0 0 0 / 15%);
+}
+
+.dreamkit-menu__panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dreamkit-menu__panel a {
+  display: flex;
+  align-items: center;
+  border-radius: 0.3em;
+  text-decoration: underline;
+}
+
+.dreamkit-menu__panel > ul > li > a {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6em;
+  text-decoration: none;
+}
+
+.dreamkit-menu__panel > ul > li > a::after {
+  content: '';
+  flex: 0 0 auto;
+  inline-size: 0.43em;
+  block-size: 0.43em;
+  margin-inline-end: 0.25em;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+
+.dreamkit-menu__panel [aria-current] {
+  font-weight: 700;
+}
+
+.dreamkit-menu__section-label {
+  margin: 0.35em 0 0;
+  padding: 0.4em 0.65em;
+  border-top: 1px solid var(--color-border, #b3b6c1);
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .dreamkit-menu summary:hover,
+  .dreamkit-menu__panel a:hover {
+    background: var(--color-bg-hover, #edf0f7);
+  }
+}
+
+.dreamkit-menu summary:active,
+.dreamkit-menu__panel a:active {
+  background: var(--color-bg-active, #dce1ef);
+}
+
+.dreamkit-menu summary:focus-visible,
+.dreamkit-menu__panel a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+/* Optional v1 layout for a service switcher in a full-width header. */
+.dreamkit-menu__host {
+  position: relative;
+}
+
+.dreamkit-menu__host .dreamkit-menu__panel {
+  inline-size: min(22rem, 352px);
+  max-block-size: min(40rem, 65dvh);
+  overscroll-behavior-y: contain;
+  padding: 0.5rem;
+  border-radius: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .dreamkit-menu__host .dreamkit-menu {
+    position: static;
+  }
+
+  .dreamkit-menu__host .dreamkit-menu__panel {
+    inset-inline: 8px;
+    inline-size: auto;
+  }
+}
+
+.dreamkit-menu__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding-inline: 0.25em;
+  border-radius: 0.4em;
+  color: var(--color-text-primary, #191b25);
+  font: 700 1.125rem / 1.2 var(--dk-display, system-ui);
+  text-decoration: none;
+}
+
+.dreamkit-menu__brand img {
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+}
+
+.dreamkit-menu__brand:hover {
+  background: var(--color-bg-hover, #edf0f7);
+  text-decoration: none;
+}
+
+.dreamkit-menu__brand:active {
+  background: var(--color-bg-active, #dce1ef);
+}
+
+.dreamkit-menu summary.dreamkit-menu__trigger {
+  display: flex;
+  gap: 0.55em;
+  align-items: center;
+  list-style: none;
+  font-weight: 650;
+}
+
+.dreamkit-menu__trigger::-webkit-details-marker {
+  display: none;
+}
+
+.dreamkit-menu__trigger::after {
+  content: '';
+  flex: none;
+  inline-size: 0.44em;
+  block-size: 0.44em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-0.1em) rotate(45deg);
+}
+
+.dreamkit-menu[open] .dreamkit-menu__trigger::after {
+  transform: translateY(0.1em) rotate(225deg);
+}
+
+.dreamkit-menu__grid {
+  flex: none;
+  inline-size: 0.9em;
+  block-size: 0.9em;
+  background:
+    linear-gradient(currentColor 0 0) 0 0 / 40% 40% no-repeat,
+    linear-gradient(currentColor 0 0) 100% 0 / 40% 40% no-repeat,
+    linear-gradient(currentColor 0 0) 0 100% / 40% 40% no-repeat,
+    linear-gradient(currentColor 0 0) 100% 100% / 40% 40% no-repeat;
+}
+
+.dreamkit-menu__panel .dreamkit-menu__service {
+  padding-block: 0.55em;
+  line-height: 1.3;
+}
+
+.dreamkit-menu__service-copy {
+  display: grid;
+  gap: 0.16em;
+  min-inline-size: 0;
+}
+
+.dreamkit-menu__description,
+.dreamkit-menu__current {
+  font-size: 0.85em;
+  font-weight: 400;
+}
+
+.dreamkit-menu__description {
+  color: var(--color-text-secondary, #4a5063);
+}
+
+.dreamkit-menu__current {
+  font-weight: 650;
+}
+
+.dreamkit-menu__panel .dreamkit-menu__service[aria-current] {
+  background: var(--color-bg-hover, #edf0f7);
+  box-shadow: inset 3px 0 currentColor;
+}
+
+.dreamkit-menu__panel .dreamkit-menu__service[aria-current]:active {
+  background: var(--color-bg-active, #dce1ef);
+}
+
+.dreamkit-menu__brand:focus-visible,
+.dreamkit-menu summary.dreamkit-menu__trigger:focus-visible,
+.dreamkit-menu__panel .dreamkit-menu__service:focus-visible {
+  outline: 2px solid var(--dreamkit-focus, currentColor);
+  outline-offset: -3px;
+}
+
+@media (forced-colors: active) {
+  .dreamkit-menu__grid {
+    forced-color-adjust: none;
+    color: ButtonText;
+  }
+}
+
+/* Two layers (brief 29): Dreamkit first, then the user's projects. New
+   classes only; the classes above are contract v1 and stay as they are. */
+.dreamkit-menu__section-label--first {
+  margin-block-start: 0;
+  border-top: 0;
+}
+
+.dreamkit-menu__project {
+  padding: 0.45em 0.65em 0.2em;
+}
+
+.dreamkit-menu__project + .dreamkit-menu__project {
+  border-top: 1px solid var(--color-border, #b3b6c1);
+}
+
+.dreamkit-menu__project-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font-weight: 700;
+}
+
+.dreamkit-menu__project-host {
+  display: block;
+  font-size: 0.82em;
+  color: var(--color-text-secondary, #475569);
+  overflow-wrap: anywhere;
+}
+
+/* Beheren and Bekijken: a whole link moves to the next line, never half. */
+.dreamkit-menu__project-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  margin-inline: -0.65em;
+}
+
+.dreamkit-menu__project-links a {
+  white-space: nowrap;
+}
+
+.dreamkit-menu__tag {
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 0.3em;
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}

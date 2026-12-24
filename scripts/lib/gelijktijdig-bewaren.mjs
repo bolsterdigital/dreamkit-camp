@@ -5,7 +5,7 @@ import {
 } from './afgesloten-klad.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { saveButton, raw, saved, source } from './pagina-bewaarproef.mjs';
+import { handmatig, saveButton, raw, saved, source } from './pagina-bewaarproef.mjs';
 
 export async function verifieerGelijktijdigBewaren({
   t,
@@ -44,7 +44,7 @@ export async function verifieerGelijktijdigBewaren({
     assert.equal((await t.owner('PATCH', api, { tekst: 'Gedeelde wijziging D' })).status, 200);
     await raw(second).fill('Lokale invoer C');
     if (javaScriptEnabled) await second.reload();
-    else await saveButton(second).click();
+    else await Promise.all([second.waitForNavigation(), saveButton(second).click()]);
     for (let attempt = 0; attempt < 2; attempt++) {
       assert.equal(await raw(second).inputValue(), 'Lokale invoer C');
       const comparison = await second.locator('.huidige').allInnerTexts();
@@ -179,8 +179,7 @@ export async function verifieerGelijktijdigBewaren({
     assert.equal((await t.asBeheerderA('GET', api)).body.tekst, 'Gepubliceerde tekst');
     if (variant !== 'zonder-script') await source(second);
     await raw(second).fill('Hersteld en verder geschreven');
-    await saveButton(second).click();
-    await saved(second);
+    await handmatig(second, variant !== 'zonder-script');
     assert.equal((await t.asBeheerderA('GET', newApi)).body.tekst, 'Hersteld en verder geschreven');
     await second.reload();
     assert.equal(await raw(second).inputValue(), 'Hersteld en verder geschreven');

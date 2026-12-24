@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { raw, saveButton, saved, source, status } from './pagina-bewaarproef.mjs';
+import { handmatig, raw, saveButton, saved, source, status } from './pagina-bewaarproef.mjs';
 
 const limit = 1024 * 1024;
 const large = 'é'.repeat(90000);
@@ -227,8 +227,7 @@ export async function verifieerBewaargrens({ t, context, open, name, output, nex
       assert.equal(await done(p).inputValue(), large);
       await raw(p).fill('Gewoon B');
       await done(p).fill('Klaar');
-      await saveButton(p).click();
-      await p.waitForLoadState();
+      await handmatig(p, false);
       await p.goto(plainPad);
       assert.equal(await raw(p).inputValue(), 'Gewoon B');
     } finally {

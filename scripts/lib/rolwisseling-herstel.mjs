@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PUBLIC_URL } from '../../src/testing.ts';
-import { saved, saveButton, status } from './pagina-bewaarproef.mjs';
+import { handmatig, saved, saveButton, status } from './pagina-bewaarproef.mjs';
 
 import {
   werk,
@@ -11,7 +11,6 @@ import {
   vul,
   check,
   cache,
-  handmatig,
   pauzeer,
   rolwisselingProef,
 } from './rolwisseling-proef.mjs';

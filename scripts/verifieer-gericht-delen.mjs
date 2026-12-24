@@ -105,7 +105,7 @@ async function verzoekProef(page, t, base, key) {
   await choose(deelnemerB.id);
   await inspect();
   await gate(page, key + '-verzoekbevestiging');
-  await page.locator('button[value=annuleren]').click();
+  await Promise.all([page.waitForNavigation(), page.locator('button[value=annuleren]').click()]);
   for (const [veld, value] of Object.entries(fields))
     assert.equal(await page.locator(`#verzoek-${veld}`).inputValue(), value);
   assert.equal(await page.locator('#verzoek-frequentie').inputValue(), 'wekelijks');
@@ -434,7 +434,10 @@ for (const [name, type, launch] of [
         /Alleen jij|Hele project/,
       );
       await gate(page, `${name}-nl-320-html-beheerdersconcept`);
-      await page.locator('button[value=annuleren]').click();
+      await Promise.all([
+        page.waitForNavigation(),
+        page.locator('button[value=annuleren]').click(),
+      ]);
       const restricted = await t.asDeelnemerA('POST', '/v1/paginas', {
         project: 'a',
         soort: 'notitie',
@@ -466,7 +469,10 @@ for (const [name, type, launch] of [
           path: `${output}/sam121-${name}-nl-320-html-medebeheerder-${enabled ? 'aan' : 'uit'}.png`,
           fullPage: true,
         });
-        await page.locator('button[value=annuleren]').click();
+        await Promise.all([
+          page.waitForNavigation(),
+          page.locator('button[value=annuleren]').click(),
+        ]);
       }
     } finally {
       app = t.app;

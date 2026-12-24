@@ -16,8 +16,9 @@ const adminPaths = [
   /^docs\/plans\/(?:HANDOFF|TODO|_reconcile\/drift-log|camp-meldingen-en-dreamkit-menu|sam-46-ontwerp|werkafspraken)\.md$/,
   /^docs\/plans\/(?:briefs|done|draaiboeken)\/[a-z0-9-]+\.md$/,
   /^docs\/reports\/(?:sam-\d+\/)?[a-z0-9-]+\.md$/,
-  // Reference documents, except the one that is test input (verifieer-documentblokken.mjs).
-  /^docs\/reference\/(?!sam-35-proefnotitie\.md$)[a-z0-9-]+\.md$/,
+  // Reference documents, except the two that are test input: the CI contract
+  // (gates/browser-proofs.test.mjs) and a note (verifieer-documentblokken.mjs).
+  /^docs\/reference\/(?!(?:ci|sam-35-proefnotitie)\.md$)[a-z0-9-]+\.md$/,
   /^\.dash-docs\/dreamkit-(?:camp|samen)-[a-z0-9-]+\.json$/,
 ];
 

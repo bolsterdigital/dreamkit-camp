@@ -17,7 +17,7 @@ const plan = [
   'docs/reports/sam-120-ci-minuten.md',
   'docs/plans/werkafspraken.md',
   'docs/plans/draaiboeken/live.md',
-  'docs/reference/ci.md',
+  'docs/reference/architectuur.md',
   '.dash-docs/dreamkit-camp-sam-120-ci-minuten.json',
 ];
 const workflow = readFileSync(
@@ -29,6 +29,7 @@ test('PR scope of planning, source, product docs, fixtures, CI and unknown paths
   assert.equal(decideScope('pull_request', pr, 'merge', parents, plan), 'admin');
   for (const path of [
     'src/app.ts',
+    'docs/reference/ci.md',
     'docs/reference/sam-35-proefnotitie.md',
     'src/blocks/fixtures/fallback.md',
     'migrations/035.sql',
@@ -77,7 +78,8 @@ test('every reference document that code or a test reads counts as a product cha
       ...readFileSync(join(root, name), 'utf8').matchAll(/['"`][./]*(docs\/reference\/[^'"`]+)/g),
     ].map(([, path]) => path),
   );
-  assert.ok(read.includes('docs/reference/sam-35-proefnotitie.md'));
+  for (const path of ['docs/reference/ci.md', 'docs/reference/sam-35-proefnotitie.md'])
+    assert.ok(read.includes(path), path);
   for (const path of read) assert.equal(administrative([path]), false, path);
 });
 

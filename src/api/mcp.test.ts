@@ -256,6 +256,7 @@ test('with the owner token: a task made, reported done and closed through MCP', 
     const task = await c.json('taak_nieuw', {
       project: 'proef',
       titel: 'Schetsen',
+      vraag: 'Lever je drie schetsen aan?',
       toegewezen_aan: p.id,
       deadline: '2026-12-10',
     });
@@ -341,6 +342,30 @@ test('with a project token: its own project only, and no owner routes', async ()
     assert.match(owner.text, /^onbekende route/);
     const elsewhere = await c.tool('taak_nieuw', { project: 'elders', titel: 'X' });
     assert.deepEqual(elsewhere, { text: 'dit token ziet alleen project proef', isError: true });
+  } finally {
+    c.close();
+  }
+});
+
+test('SAM-141: taak_reactie asks for the turn, taak_nieuw for the question of an assigned task', async () => {
+  assert.deepEqual(inputSchema(HANDELINGEN.taak_reactie!).required, ['id', 'tekst', 'beurt']);
+  const c = await client(TOKEN);
+  try {
+    await c.json('project_nieuw', { slug: 'beurt', naam: 'Proefproject' });
+    const p = await c.json('persoon_nieuw', { naam: 'Vormgever', email: 'beurt@example.org' });
+    await c.json('lid_toevoegen', { slug: 'beurt', persoon: p.id });
+    const nieuw = { project: 'beurt', titel: 'Schetsen', toegewezen_aan: p.id };
+    const kaal = await c.tool('taak_nieuw', nieuw);
+    assert.equal(kaal.isError, true);
+    assert.match(kaal.text, /geef vraag mee/);
+    const { id } = await c.json('taak_nieuw', { ...nieuw, vraag: 'Welke schets kies je?' });
+    const zonder = await c.tool('taak_reactie', { id, tekst: 'Dank.' });
+    assert.equal(zonder.isError, true);
+    assert.equal(zonder.text, 'beurt ontbreekt');
+    assert.deepEqual((await c.json('taak_toon', { id })).reacties, []);
+    const na = await c.json('taak_reactie', { id, tekst: 'Dank.', beurt: 'meldt' });
+    assert.equal(na.reacties[0].beurt, 'meldt');
+    assert.equal(na.aan_zet, 'toegewezene');
   } finally {
     c.close();
   }

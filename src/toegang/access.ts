@@ -146,6 +146,7 @@ import {
   PassageThreadId,
   PatchPagina,
   MentionCommentBody,
+  TaskCommentBody,
   PatchProject,
   PatchTask,
   TaskQuery,
@@ -531,22 +532,22 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
 
   route('PATCH', '/concepten/:concept', async (r) => {
     const id = ConceptId.parse(param(r.c, 'concept'));
-    const { tekst } = await body(r.c, ConceptBody);
+    const { tekst, beurt } = await body(r.c, ConceptBody);
     return r.c.json(
       r.write(() => {
         requireConceptOwner(r);
-        return wijzigConcept(r.ctx(), id, tekst.trim(), publicUrl);
+        return wijzigConcept(r.ctx(), id, tekst.trim(), publicUrl, beurt);
       }),
     );
   });
 
   route('POST', '/concepten/:concept/plaatsen', async (r) => {
     const id = ConceptId.parse(param(r.c, 'concept'));
-    const { tekst } = await body(r.c, PlaatsConceptBody);
+    const { tekst, beurt } = await body(r.c, PlaatsConceptBody);
     return r.c.json(
       r.write(() => {
         requireConceptOwner(r);
-        return plaatsConcept(r.ctx(), r.p, id, tekst?.trim());
+        return plaatsConcept(r.ctx(), r.p, id, tekst?.trim(), beurt);
       }),
       201,
     );
@@ -878,11 +879,8 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
       if (rol === 'deelnemer') {
         if (taak.maker !== r.p.actor)
           throw forbidden('alleen de maker of een beheerder kan deze taak wijzigen');
-        if (
-          Object.keys(patch).some(
-            (key) => !['titel', 'beschrijving', 'deadline', 'revisie'].includes(key),
-          )
-        )
+        const eigen = ['titel', 'vraag', 'beschrijving', 'deadline', 'revisie'];
+        if (Object.keys(patch).some((key) => !eigen.includes(key)))
           throw forbidden(ALLEEN_BEHEERDER);
         if (
           patch.deadline !== undefined &&
@@ -976,19 +974,16 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
   });
   route('POST', '/taken/:id/reacties', async (r) => {
     const id = Id.parse(param(r.c, 'id'));
-    // The Dash grant comments without mentions: its schema does not know the field (422).
-    const { invoer, afbeelding } = await leesReactieVoor(
-      db,
-      r,
-      isDash(r.p) ? CommentBody : MentionCommentBody,
-    );
-    const { tekst, vermeldingen } = invoer as { tekst: string; vermeldingen?: number[] };
+    // The Dash grant comments without mentions or `beurt`: its schema knows neither (422).
+    const schema = isDash(r.p) ? CommentBody : TaskCommentBody;
+    const { invoer, afbeelding } = await leesReactieVoor(db, r, schema);
+    const { tekst, vermeldingen, beurt } = invoer as z.output<typeof TaskCommentBody>;
     const result = r.write(() => {
       const { rol, taak } = allowTask(r, id);
       const comment = () => {
         // Who is mentioned must see the task (reactievermeldingen.ts), checked in this transaction.
         controleerAfbeelding(afbeelding, isSessionOwner(db, r.p));
-        const reactie = addComment(r.ctx(), id, tekst.trim(), vermeldingen);
+        const reactie = addComment(r.ctx(), id, tekst.trim(), vermeldingen, beurt);
         if (afbeelding) bewaarReactieAfbeelding(db, reactie, afbeelding);
         return { id };
       };

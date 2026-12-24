@@ -5,6 +5,7 @@ export const browser = [
   'webkit',
   'werkgrens',
   'startpagina',
+  'aan-zet',
   'inbox',
   'dreamkit-profiel',
   'dreamkit-menu',

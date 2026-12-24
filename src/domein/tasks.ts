@@ -3,6 +3,7 @@ import { herstelVerwijzingen } from './verwijzingen.ts';
 import { leverToewijzingen } from '../meldingen/inbox.ts';
 import { gesprek } from './reacties.ts';
 import { checkMentions, saveMentions, withMentions } from './reactievermeldingen.ts';
+import { AAN_ZET, AAN_ZET_SINDS, metBeurt, verlegt, type AanZet, type Beurt } from './aan-zet.ts';
 // Tasks: something one person has to do (architectuur § Datamodel). The status moves
 // only through the transitions below, each with a line in the log:
 //
@@ -44,14 +45,15 @@ const OPEN: TaskStatus[] = ['open', 'klaar_gemeld'];
 
 export type Links = { publicUrl: string };
 
-const SELECT = `SELECT t.id, p.slug AS project, t.pagina_id, t.titel, t.beschrijving, t.links,
+const SELECT = `SELECT t.id, p.slug AS project, t.pagina_id, t.titel, t.vraag, t.beschrijving, t.links,
   t.toegewezen_aan, pe.naam AS toegewezen_naam, pe.email AS toegewezen_email, t.deadline,
   t.status, t.herinneren, t.klaar_gemeld_op, t.aanleverlink, t.gesloten_op, t.aangemaakt, t.gewijzigd,
   t.project_id, t.toegewezen_op, t.reeks_sinds, t.vraag_aan_eigenaar, t.revisie, b.status AS pagina_status,
   g.actor AS maker, g.persoon_id AS oorspronkelijk_voor,
   u.gebeurtenis_id AS uitstel_id, u.deadline AS uitstel_deadline, u.tekst AS uitstel_tekst,
   (SELECT r.auteur FROM reacties r WHERE r.taak_id = t.id AND r.ingetrokken IS NULL ORDER BY r.id DESC LIMIT 1)
-    AS laatste_reactie_van
+    AS laatste_reactie_van,
+  ${AAN_ZET} AS aan_zet, ${AAN_ZET_SINDS} AS aan_zet_sinds
   FROM taken t JOIN projecten p ON p.id = t.project_id
   LEFT JOIN paginas b ON b.id = t.pagina_id
   LEFT JOIN personen pe ON pe.id = t.toegewezen_aan
@@ -63,12 +65,16 @@ const SELECT = `SELECT t.id, p.slug AS project, t.pagina_id, t.titel, t.beschrij
 
 /**
  * A task as the API gives it. `laatste_reactie_van` is the actor of the newest comment (or
- * note with a transition), null without one: whose turn it is, for "Wacht op jou" (SAM-19).
+ * note with a transition), null without one (SAM-19). `aan_zet` says whose turn it is and
+ * `aan_zet_sinds` since when (SAM-141, aan-zet.ts). `vraag` is what the task asks in one line.
  * Who wrote which comment is no news to anyone who sees the task.
  */
 export type TaskView = Row & {
   titel: string;
+  vraag: string | null;
   beschrijving: string;
+  aan_zet: AanZet;
+  aan_zet_sinds: string | null;
   ref: string;
   links: string[];
   toegewezen_aan: { id: unknown; naam: unknown; email: unknown } | null;
@@ -92,7 +98,10 @@ function view(row: Row): TaskView {
   return {
     ...rest,
     titel: String(row.titel),
+    vraag: row.vraag as string | null,
     beschrijving: String(row.beschrijving),
+    aan_zet: row.aan_zet as AanZet,
+    aan_zet_sinds: row.aan_zet_sinds as string | null,
     uitstel:
       uitstel_id === null
         ? null
@@ -210,6 +219,7 @@ function paginaIn(db: Db, projectId: number, paginaId: string): string {
 export type NewTask = {
   project: string;
   titel: string;
+  vraag?: string | null;
   beschrijving?: string;
   links?: string[];
   toegewezen_aan?: number | string | null;
@@ -246,6 +256,18 @@ function assignmentNotice(
   return {};
 }
 
+/**
+ * What an agent gives someone says in one line what it asks (SAM-141): that line is what they
+ * read on their list. A person may leave it out; Camp then shows the title.
+ */
+function eisVraag(ctx: Ctx, vraag: string | null | undefined) {
+  if (ctx.actor.startsWith('agent:') && !vraag)
+    throw invalid(
+      'geef vraag mee: één regel van hooguit 140 tekens met wat je van deze persoon vraagt',
+      'vraag',
+    );
+}
+
 export function createTask(ctx: Ctx, input: NewTask, vrager?: number) {
   const vraag = vrager !== undefined;
   const project = findProject(ctx.db, input.project);
@@ -264,12 +286,14 @@ export function createTask(ctx: Ctx, input: NewTask, vrager?: number) {
     throw notFound(`onbekende pagina ${paginaId}`);
   if (paginaId && assignee && !zietPaginaPubliek(ctx.db, paginaId, Number(assignee.id)))
     throw invalid('wijs de taak toe aan iemand die de pagina kan lezen');
+  if (assignee && !vraag) eisVraag(ctx, input.vraag);
   const id = newId(ctx.db, 'taken');
   run(
     ctx.db,
     `INSERT INTO taken (id, project_id, pagina_id, titel, beschrijving, links, toegewezen_aan,
-       deadline, herinneren, aangemaakt, gewijzigd, toegewezen_op, reeks_sinds, vraag_aan_eigenaar)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       deadline, herinneren, aangemaakt, gewijzigd, toegewezen_op, reeks_sinds, vraag_aan_eigenaar,
+       vraag)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     projectId,
     paginaId,
@@ -284,6 +308,7 @@ export function createTask(ctx: Ctx, input: NewTask, vrager?: number) {
     assignee && !vraag ? ctx.now : null,
     assignee && !vraag ? ctx.now : null,
     Number(vraag),
+    input.vraag ?? null,
   );
   logEvent(
     ctx,
@@ -309,6 +334,7 @@ export function createTask(ctx: Ctx, input: NewTask, vrager?: number) {
 
 export type TaskPatch = {
   titel?: string;
+  vraag?: string | null;
   beschrijving?: string;
   links?: string[];
   toegewezen_aan?: number | string | null;
@@ -333,6 +359,7 @@ export function patchTask(ctx: Ctx, id: string, patch: TaskPatch) {
 
   const next = {
     titel: String(row.titel),
+    vraag: row.vraag as string | null,
     beschrijving: String(row.beschrijving),
     links: String(row.links),
     toegewezen_aan: row.toegewezen_aan as number | null,
@@ -341,10 +368,15 @@ export function patchTask(ctx: Ctx, id: string, patch: TaskPatch) {
     herinneren: String(row.herinneren),
   };
   const beschrijving = herstelVerwijzingen(patch.beschrijving, next.beschrijving, ctx.zicht);
+  const vraag = herstelVerwijzingen(patch.vraag, next.vraag ?? '', ctx.zicht);
   const changed: Record<string, unknown> = {};
   if (patch.titel !== undefined && patch.titel !== next.titel) {
     changed.titel = { van: next.titel, naar: patch.titel };
     next.titel = patch.titel;
+  }
+  if (vraag !== undefined && vraag !== next.vraag) {
+    changed.vraag = { van: next.vraag, naar: vraag };
+    next.vraag = vraag;
   }
   if (beschrijving !== undefined && beschrijving !== next.beschrijving) {
     changed.beschrijving = {
@@ -399,6 +431,8 @@ export function patchTask(ctx: Ctx, id: string, patch: TaskPatch) {
   )
     throw invalid('wijs de taak toe aan iemand die de pagina kan lezen');
   if (!Object.keys(changed).length) return;
+  if (next.toegewezen_aan !== null && ('toegewezen_aan' in changed || 'vraag' in changed))
+    eisVraag(ctx, next.vraag);
 
   // A new assignee is a new assignment (its own mail) and a new reminder series; a new
   // deadline is a new series (mailer.ts, rhythm.ts). So is moving out from under a concept
@@ -428,9 +462,10 @@ export function patchTask(ctx: Ctx, id: string, patch: TaskPatch) {
   );
   run(
     ctx.db,
-    `UPDATE taken SET titel = ?, beschrijving = ?, links = ?, toegewezen_aan = ?, deadline = ?,
+    `UPDATE taken SET titel = ?, vraag = ?, beschrijving = ?, links = ?, toegewezen_aan = ?, deadline = ?,
        pagina_id = ?, herinneren = ?, gewijzigd = ?, revisie = revisie + 1 WHERE id = ?`,
     next.titel,
+    next.vraag,
     next.beschrijving,
     next.links,
     next.toegewezen_aan,
@@ -462,15 +497,17 @@ export function patchTask(ctx: Ctx, id: string, patch: TaskPatch) {
     );
 }
 
-function insertComment(ctx: Ctx, id: string, tekst: string): number {
+function insertComment(ctx: Ctx, id: string, tekst: string, beurt?: Beurt): number {
   const { lastInsertRowid } = run(
     ctx.db,
-    'INSERT INTO reacties (taak_id, auteur, tekst, aangemaakt,oorsprong) VALUES (?, ?, ?, ?,?)',
+    `INSERT INTO reacties (taak_id, auteur, tekst, aangemaakt, oorsprong, verlegt_beurt)
+     VALUES (?, ?, ?, ?, ?, ?)`,
     id,
     ctx.actor,
     tekst,
     ctx.now,
     ctx.oorsprong ?? null,
+    verlegt(beurt),
   );
   return Number(lastInsertRowid);
 }
@@ -478,17 +515,19 @@ function insertComment(ctx: Ctx, id: string, tekst: string): number {
 /**
  * Add a comment; returns its id. `vermeldingen` are the people it mentions (SAM-58,
  * reactievermeldingen.ts): each must see the task, or nothing is written (422). They are stored
- * before the event, so its meldingen reach them.
+ * before the event, so its meldingen reach them. With `beurt` 'meldt' the turn stays where it is
+ * (aan-zet.ts).
  */
 export function addComment(
   ctx: Ctx,
   id: string,
   tekst: string,
   vermeldingen?: readonly number[],
+  beurt?: Beurt,
 ): number {
   const row = findRow(ctx.db, id);
   const mentioned = checkMentions(ctx.db, 'taken', id, vermeldingen);
-  const reactie = insertComment(ctx, id, tekst);
+  const reactie = metBeurt(ctx, id, () => insertComment(ctx, id, tekst, beurt));
   saveMentions(ctx.db, reactie, mentioned);
   logEvent(
     ctx,
@@ -615,9 +654,11 @@ export function vraagUitstel(ctx: Ctx, id: string, deadline: string, tekst: stri
 export function behandelUitstel(ctx: Ctx, id: string, verzoek: number, antwoord?: string) {
   const row = findRow(ctx.db, id);
   if (row.uitstel_id !== verzoek) throw conflict('dit uitstelverzoek staat niet meer open');
-  run(ctx.db, 'DELETE FROM taakuitstel WHERE taak_id = ?', id);
-  if (antwoord) addComment(ctx, id, antwoord);
-  else patchTask(ctx, id, { deadline: String(row.uitstel_deadline) });
+  metBeurt(ctx, id, () => {
+    run(ctx.db, 'DELETE FROM taakuitstel WHERE taak_id = ?', id);
+    if (antwoord) addComment(ctx, id, antwoord);
+    else patchTask(ctx, id, { deadline: String(row.uitstel_deadline) });
+  });
   logEvent(ctx, antwoord ? 'taak.uitstel_beantwoord' : 'taak.uitstel_overgenomen', taskRefs(row), {
     verzoek,
     ...(antwoord && { tekst: antwoord }),

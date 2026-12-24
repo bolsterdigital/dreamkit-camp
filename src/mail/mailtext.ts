@@ -14,6 +14,8 @@ import type { Taal } from '../taal/profieltaal.ts';
 export type MailTask = {
   id: string;
   titel: string;
+  /** What the task asks in one line, as the recipient may read it (SAM-141). */
+  vraag: string | null;
   project: MailProject;
   deadline: string | null;
   url: string;
@@ -125,6 +127,7 @@ export function assignmentMail(
   const content = {
     text: lines.flatMap(({ task, phrase }) => [
       task.titel,
+      ...(task.vraag ? [task.vraag] : []),
       `${task.project.naam} · ${phrase}`,
       task.url,
       '',
@@ -134,14 +137,14 @@ export function assignmentMail(
         ({ task, phrase }) =>
           `<p style="${p}padding:12px 16px;border-left:4px solid #0b5e57;background:#f5f5f8;">
 <a href="${esc(task.url)}" style="color:#0b5e57;font-weight:600;">${esc(task.titel)}</a><br>
-<span style="color:#4a4a55;">${esc(task.project.naam)} · ${esc(phrase)}</span></p>`,
+${task.vraag ? `${esc(task.vraag)}<br>\n` : ''}<span style="color:#4a4a55;">${esc(task.project.naam)} · ${esc(phrase)}</span></p>`,
       )
       .join('\n'),
   };
   return { subject, ...body(taal, naam, intro, content, outro, footer) };
 }
 
-type DigestItem = { titel: string; tekst: string; url: string };
+type DigestItem = { titel: string; vraag?: string | null; tekst: string; url: string };
 
 function digestContent(taal: Taal, lines: Line[], nieuws: Regel[]): BodyContent {
   const { tekst } = kopijVoor(taal);
@@ -153,18 +156,29 @@ function digestContent(taal: Taal, lines: Line[], nieuws: Regel[]): BodyContent 
     return group;
   };
   for (const { task, phrase } of lines)
-    section(task.project).taken.push({ titel: task.titel, tekst: phrase, url: task.url });
+    section(task.project).taken.push({
+      titel: task.titel,
+      vraag: task.vraag,
+      tekst: phrase,
+      url: task.url,
+    });
   for (const item of nieuws) if (item.project) section(item.project).nieuws.push(item);
   const overflow = nieuws.find((item) => item.project === null);
 
   const itemsText = (items: DigestItem[]) =>
-    items.flatMap((item) => [item.titel, item.tekst, `${open}: ${item.url}`, '']);
+    items.flatMap((item) => [
+      item.titel,
+      ...(item.vraag ? [item.vraag] : []),
+      item.tekst,
+      `${open}: ${item.url}`,
+      '',
+    ]);
   const link = (url: string, title?: string) =>
     `<a href="${esc(url)}"${title ? ` aria-label="${esc(`${open}: ${title}`)}"` : ''} style="color:#0b5e57;font-size:0.875em;">${esc(open)}</a>`;
   const itemsHtml = (items: DigestItem[]) =>
     items.map(
       (item) => `<p style="${p}"><strong>${esc(item.titel)}</strong><br>
-<span style="color:#4a4a55;">${esc(item.tekst)}</span><br>
+${item.vraag ? `${esc(item.vraag)}<br>\n` : ''}<span style="color:#4a4a55;">${esc(item.tekst)}</span><br>
 ${link(item.url, item.titel)}</p>`,
     );
   const sinds = tekst('sinceLastEmail');

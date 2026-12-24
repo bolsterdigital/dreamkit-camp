@@ -233,14 +233,14 @@ main:has(.kolommen) { max-width:60rem; }
   border-block-start:1px solid var(--lijn); border-start-start-radius:0; border-start-end-radius:0;
   color:var(--accent); font-size:.875rem; font-weight:600;
 }
-.werk-sprong { display:none; }
-@media(max-width:46rem) { .werk-sprong { display:inline-flex; align-items:center; min-height:44px; margin-block-start:.5rem; } }
 .werkbalk { display:grid; gap:1.25rem; }
 .werkbalk section { background:var(--vlak); padding:1rem; border-radius:.45rem; margin:0; }
 .werkbalk p:last-child { margin-bottom:0; }
 .werkbalk .wacht { border-inline-start:3px solid var(--accent); }
 .werkbalk .overzichtsrijen + h2 { margin-block-start:1rem; }
 .werkbalk .overzichtsrijen + h3 { margin-block-start:1rem; }
+.werkbalk #bij-jou { border-inline-start:3px solid var(--accent); }
+.werkfilter { margin:0; }
 .uitstel-inhoud { padding:0 .85rem .75rem; }
 .uitstel-inhoud p { margin:.25rem 0 .5rem; }
 .gegevens { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: 0.75rem 1.5rem; margin: 0 0 1.5rem; }
@@ -333,6 +333,10 @@ main:has(.kolommen) { max-width:60rem; }
 .markdown-voorbeelden summary:active { color: var(--accent-donker); background: var(--vlak); }
 .markdown-voorbeelden pre { padding: .75rem; background: var(--vlak); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md blockquote, .pagina-editor-kaart[data-kind='quote'] blockquote { margin: 0; padding-inline-start: 1rem; border-inline-start: 3px solid var(--lijn); color: var(--zacht); }
+.beurt { margin-block: 1.25rem; padding: 1rem; background: var(--vlak); border-inline-start: 4px solid var(--accent); border-radius: .3rem; }
+.beurt h2 { margin: 0 0 .5rem; font-size: clamp(1.2rem, 2vw, 1.5rem); line-height: 1.25; overflow-wrap: anywhere; }
+.beurt > :last-child { margin-block-end: 0; }
+.beurt .stand { padding: 0; border: 0; }
 .stand { background: var(--vlak); padding: 0.75rem 1rem; border-left: 4px solid var(--accent); }
 .reacties { list-style: none; padding: 0; margin: 0 0 1.5rem; }
 .reacties li { padding: 0.75rem 0; border-bottom: 1px solid var(--lijn); }
@@ -427,6 +431,8 @@ ${mediaCss}
 .keuze { min-inline-size: 0; max-inline-size: 100%; border: 0; padding: 0; margin: 0 0 0.5rem; display: flex; flex-direction: column; gap: 0.25rem; }
 .keuze legend { font-weight: 600; padding: 0; margin-bottom: 0.25rem; }
 .keuze label { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; }
+.formulier .vinkje { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; font-weight: 400; }
+.vinkje input { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; margin: 0; }
 .keuze input { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; margin: 0; }
 .deelkeuze label { cursor: pointer; }
 .deelkeuze label:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -834,6 +840,7 @@ input[aria-invalid='true'] { border-color: var(--fout); }
   [data-bewaarconflict] { padding-inline: .25rem; }
   #pagina-tekst-lezen:has(.passage-markers) { padding-inline-end: 56px; }
   .werkbalk section, .overzichtslink, .uitstel-inhoud { padding-inline: .375rem; }
+  .beurt { padding-inline: .375rem 0; border-inline-start-width: 2px; }
   .overzichtslink { gap:.375rem; }
   .activiteiten { padding-inline-start:.875rem; }
   .activiteiten li::before { inset-inline-start:-.875rem; }

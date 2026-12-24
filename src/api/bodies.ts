@@ -23,6 +23,8 @@ export const Text = z
   .string()
   .overwrite(normaliseerRegeleinden)
   .max(TEXT_MAX, 'is te lang: hooguit 100.000 tekens');
+/** The most a task's question of one line holds (SAM-141). */
+export const VRAAG_MAX = 140;
 export const Title = z.string().trim().min(1, 'mag niet leeg zijn').max(500);
 
 // External links are stored, never fetched. Reject credentials and parser repairs.

@@ -107,6 +107,7 @@ test('a task an agent made is Jaap’s: its klaarmelding reaches his channel', a
     await t.asAgentA('POST', '/v1/taken', {
       project: 'a',
       titel: 'Via het projecttoken',
+      vraag: 'Klopt dit?',
       toegewezen_aan: t.people.deelnemerA.id,
     })
   ).body.id;

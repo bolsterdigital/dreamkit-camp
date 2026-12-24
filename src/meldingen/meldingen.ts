@@ -354,7 +354,7 @@ function followRule(
         ? null
         : { soort: 'heropend', wie: [e.persoon_id], direct: true };
     case 'taak.gewijzigd': {
-      if (!taak || !['titel', 'beschrijving', 'deadline'].some((k) => k in g)) return null;
+      if (!taak || !['titel', 'vraag', 'beschrijving', 'deadline'].some((k) => k in g)) return null;
       // The assignee who had the task then: whoever got it later had it new, by mail.
       const row = get(db, 'SELECT toegewezen_aan, toegewezen_op FROM taken WHERE id = ?', taak);
       return row?.toegewezen_aan == null || String(row.toegewezen_op) > String(e.tijd)

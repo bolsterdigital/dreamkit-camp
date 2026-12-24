@@ -4,6 +4,7 @@ import { logEvent, type Ctx } from './events.ts';
 import { metReactieAfbeeldingen } from '../opslag/afbeeldingen.ts';
 import { herstelVerwijzingen } from './verwijzingen.ts';
 import { checkMentions, saveMentions } from './reactievermeldingen.ts';
+import { beurtVan, metBeurt } from './aan-zet.ts';
 
 export type Doel = 'taken' | 'paginas';
 const kolom = { taken: 'taak_id', paginas: 'pagina_id' } as const;
@@ -12,9 +13,12 @@ export const BEWERKTERMIJN = 15 * 60_000;
 export function gesprek(db: Db, doel: Doel, id: string) {
   const reacties = all(
     db,
-    `SELECT id, auteur, tekst, aangemaakt, bewerkt, ingetrokken FROM reacties
+    `SELECT id, auteur, tekst, aangemaakt, bewerkt, ingetrokken, verlegt_beurt FROM reacties
     WHERE ${kolom[doel]} = ? ORDER BY id`,
     id,
+  ).map(({ verlegt_beurt, ...reactie }) =>
+    // Only a task has a turn (SAM-141).
+    doel === 'taken' ? { ...reactie, beurt: beurtVan(verlegt_beurt) } : reactie,
   );
   return metReactieAfbeeldingen(db, doel, id, reacties);
 }
@@ -88,13 +92,16 @@ export function veranderReactie(
     ctx.now,
   );
   const actie = tekst === null ? 'ingetrokken' : 'bewerkt';
-  run(
-    ctx.db,
-    `UPDATE reacties SET tekst = ?, ${actie} = ? WHERE id = ?`,
-    herstelVerwijzingen(tekst, String(row.tekst), ctx.zicht) ?? '',
-    ctx.now,
-    reactie,
-  );
+  const bewaar = () =>
+    run(
+      ctx.db,
+      `UPDATE reacties SET tekst = ?, ${actie} = ? WHERE id = ?`,
+      herstelVerwijzingen(tekst, String(row.tekst), ctx.zicht) ?? '',
+      ctx.now,
+      reactie,
+    );
+  if (page) bewaar();
+  else metBeurt(ctx, id, bewaar);
   logEvent(
     ctx,
     `${page ? 'pagina' : 'taak'}.reactie_${actie}`,

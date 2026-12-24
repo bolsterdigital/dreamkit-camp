@@ -118,10 +118,11 @@ try {
       if (locale === 'nl' && width === 1280)
         await page.screenshot({ path: destination + '/overzicht.png', fullPage: true });
       if (width <= 320) {
-        const jump = page.locator('.werk-sprong');
-        await Promise.all([page.waitForNavigation(), jump.click()]);
-        assert.equal(new URL(page.url()).hash, '#mijn-werk');
-        assert.ok(await page.locator('#mijn-werk').isVisible());
+        // The work comes first, so a phone needs no jump past the activity (SAM-141).
+        const [werk, activiteit] = await Promise.all(
+          ['#mijn-werk', '.activiteit'].map((s) => page.locator(s).boundingBox()),
+        );
+        assert.ok(werk.y + werk.height <= activiteit.y, label + ' werk boven activiteit');
       }
       await select.focus();
       await select.press('ArrowDown');

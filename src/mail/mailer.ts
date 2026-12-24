@@ -1,4 +1,7 @@
 import { publiekSql } from '../domein/publiek.ts';
+import { AAN_ZET } from '../domein/aan-zet.ts';
+import { zichtVan, zonderVerborgen } from '../domein/verwijzingen.ts';
+import { kopijVoor } from '../taal/kopij.ts';
 // The mailer (architectuur § Mail, § Herinneringsregels): every minute it looks at the
 // database and does what is due. Nothing in the write paths sends mail; a task, its assignee
 // and two moments on it (toegewezen_op, reeks_sinds; migration 002) say everything.
@@ -75,7 +78,11 @@ const ACTIVE = `t.vraag_aan_eigenaar = 0 AND t.status = 'open' AND t.toegewezen_
   AND EXISTS (SELECT 1 FROM lidmaatschappen l
               WHERE l.persoon_id = t.toegewezen_aan AND l.project_id = t.project_id)`;
 
-const GEEN_UITSTEL = 'NOT EXISTS (SELECT 1 FROM taakuitstel u WHERE u.taak_id = t.id)';
+/**
+ * Reminders and the escalation leave out what is with the maker now (SAM-141): an answered task,
+ * or one with an open request for more time. It starts a new series when it comes back.
+ */
+const BIJ_TOEGEWEZENE = `(${AAN_ZET}) = 'toegewezene'`;
 
 const FROM = `FROM taken t JOIN projecten p ON p.id = t.project_id
   JOIN personen pe ON pe.id = t.toegewezen_aan`;
@@ -109,9 +116,10 @@ export function createMailer(opts: MailerOptions) {
   let running = false;
 
   const ctxAt = (now: Date): Ctx => ({ db, now: now.toISOString(), actor: ACTOR });
-  const mailTask = (r: Row): MailTask => ({
+  const mailTask = (r: Row, vraag: string | null = null): MailTask => ({
     id: String(r.id),
     titel: String(r.titel),
+    vraag,
     project: { id: Number(r.project_id), naam: String(r.project) },
     deadline: (r.deadline as string | null) ?? null,
     url: `${publicUrl}/t/${r.id}`,
@@ -190,7 +198,7 @@ export function createMailer(opts: MailerOptions) {
       if (now.getTime() - new Date(newest).getTime() < quietMs) continue;
       const mail = assignmentMail(
         String(tasks[0]!.naam),
-        tasks.map(mailTask),
+        tasks.map((t) => mailTask(t)),
         dummyFooter,
         profieltaal(tasks[0]),
       );
@@ -375,7 +383,7 @@ export function createMailer(opts: MailerOptions) {
       `SELECT t.id, t.titel, t.deadline, t.toegewezen_aan AS persoon, t.reeks_sinds, t.project_id,
               p.naam AS project, pe.naam, pe.digest, pe.snooze_tot, pe.subject, pe.profieltaal, pe.profieltaal_subject
        ${FROM}
-       WHERE ${ACTIVE} AND ${GEEN_UITSTEL} AND t.herinneren = 'standaard' AND t.deadline IS NOT NULL
+       WHERE ${ACTIVE} AND ${BIJ_TOEGEWEZENE} AND t.herinneren = 'standaard' AND t.deadline IS NOT NULL
          AND t.reeks_sinds IS NOT NULL
          AND (pe.snooze_tot IS NULL OR pe.snooze_tot < ?)
          AND NOT EXISTS (SELECT 1 FROM mails m WHERE m.persoon_id = t.toegewezen_aan
@@ -494,11 +502,11 @@ export function createMailer(opts: MailerOptions) {
     // it was queued is left out (and a mail with nothing left does not go).
     const tasks = all(
       db,
-      `SELECT t.id, t.titel, t.deadline, t.project_id, p.naam AS project, mt.stap
+      `SELECT t.id, t.titel, t.vraag, t.deadline, t.project_id, p.naam AS project, mt.stap
        FROM mail_taken mt JOIN taken t ON t.id = mt.taak_id JOIN projecten p ON p.id = t.project_id
        JOIN personen pe ON pe.id = t.toegewezen_aan
        WHERE mt.mail_id = ? AND t.toegewezen_aan = ? AND ${ACTIVE}
-         ${mail.soort === 'herinnering' ? `AND ${GEEN_UITSTEL} AND t.herinneren = 'standaard' AND t.reeks_sinds <= ?` : ''}
+         ${mail.soort === 'herinnering' ? `AND ${BIJ_TOEGEWEZENE} AND t.herinneren = 'standaard' AND t.reeks_sinds <= ?` : ''}
        ORDER BY t.deadline IS NULL, t.deadline, t.id`,
       mail.id as number,
       mail.persoon_id as number,
@@ -510,12 +518,17 @@ export function createMailer(opts: MailerOptions) {
         ? regels(db, Number(to.id), mailEvents(id), publicUrl, 30, taal)
         : [];
     if (!tasks.length && !news.length) return null;
+    // The question as this person may read it, like every other text (SAM-124).
+    const zicht = zichtVan(db, publicUrl, Number(to.id));
+    const onbekend = kopijVoor(taal).tekst('referenceUnavailable');
+    const metVraag = (t: Row) =>
+      mailTask(t, t.vraag === null ? null : zonderVerborgen(String(t.vraag), zicht, onbekend));
     const content =
       mail.soort === 'toegewezen'
-        ? assignmentMail(String(to.naam), tasks.map(mailTask), footer, taal)
+        ? assignmentMail(String(to.naam), tasks.map(metVraag), footer, taal)
         : reminderMail(
             String(to.naam),
-            tasks.map((t) => ({ task: mailTask(t), stap: t.stap as Step })),
+            tasks.map((t) => ({ task: metVraag(t), stap: t.stap as Step })),
             String(mail.dag),
             footer,
             news,

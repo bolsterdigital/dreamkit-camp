@@ -38,9 +38,19 @@ De browserproeven draaien allemaal bij elke productwijziging. De runtime, gedeel
 
 **Eerst reviewen, dan de volledige suite** (SAM-127). Een PR blijft draft tijdens bouw, herstel en review. De bouwer draait de geraakte browserproeven lokaal en noemt ze in de PR. De reviewer zet de PR bij akkoord op ready, wacht de volledige groene run op diezelfde SHA af en merget die SHA.
 
+## Lokale proeven
+
+Deze proeven draaien niet in CI. Wie een genoemd bestand wijzigt, draait de proef lokaal en noemt de uitkomst in de PR.
+
+| Proef                                 | Waarom niet in CI                                                                         | Draai hem bij een wijziging aan                                                                     |
+| ------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `scripts/verifieer-taakvertaling.mjs` | Vraagt Ollama met een taalmodel van 4,7 GB. [Zo draai je hem](taakvertaling.md#leesproef) | `src/taal/vertaling.ts`, `src/domein/verwijzingen.ts`, het standaardmodel of de versie van `tinyld` |
+
+Elke andere `scripts/verifieer-*.mjs` draait in [verify.yml](../../.github/workflows/verify.yml), rechtstreeks of via een npm-script. [browser-proofs.test.mjs](../../scripts/gates/browser-proofs.test.mjs) leest deze tabel en faalt als een proef op geen van beide plekken staat, of als hier een proef staat die niet bestaat, geen reden of bestanden heeft of toch in CI draait.
+
 ## Wat als document telt
 
-De lijst staat in `adminPaths` in [scope.mjs](../../scripts/ci/scope.mjs): Markdown direct in `docs/reference/`, en de planningpaden `docs/plans/`, `docs/reports/` en `.dash-docs/` die alleen in de privérepo van de beheerder bestaan. `docs/reference/sam-35-proefnotitie.md` is testinvoer en telt als product. Een test leest welke referentiedocumenten in `src/` en `scripts/` met een pad worden ingelezen en faalt als er een bij komt dat nog als document telt.
+De lijst staat in `adminPaths` in [scope.mjs](../../scripts/ci/scope.mjs): Markdown direct in `docs/reference/`, en de planningpaden `docs/plans/`, `docs/reports/` en `.dash-docs/` die alleen in de privérepo van de beheerder bestaan. Twee referentiedocumenten zijn testinvoer en tellen als product: dit contract, dat de bewaking van de [lokale proeven](#lokale-proeven) leest, en `docs/reference/sam-35-proefnotitie.md`. Een test leest welke referentiedocumenten in `src/` en `scripts/` met een pad worden ingelezen en faalt als er een bij komt dat nog als document telt.
 
 De vergelijking gebruikt `git diff --name-only --no-renames -z`, dus verwijderingen en beide namen van een verplaatsing tellen mee. Eén ander pad, een onbekend bestandstype, ontbrekende historie of een ongeldige PR-ouder geeft de volledige controle. Prettier draait niet bij alleen documenten: draai `npm run format:check` vóór de push. Gebruik geen skip-ci-directive.
 

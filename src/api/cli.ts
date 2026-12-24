@@ -40,24 +40,24 @@ const USAGE = `gebruik: samen <onderwerp> <actie> [opties] [--json]
   samen verzoek samenvatting <id> --tekst T | --bestand PAD|-    "Zo begrijp ik het"
   samen verzoek bevestig <id> <samenvatting-op>   bevestig de versie uit pagina toon
   samen verzoek steun <id> aan|uit
-  samen taak nieuw <project> --titel T [--beschrijving B] [--voor PERSOON] [--deadline YYYY-MM-DD]
+  samen taak nieuw <project> --titel T [--vraag V] [--beschrijving B] [--voor PERSOON] [--deadline YYYY-MM-DD]
                    [--pagina ID] [--link URL]... [--herinneren standaard|uit] [--kwestie SLEUTEL]
   samen taak lijst [--project P] [--voor PERSOON] [--pagina ID] [--status S] [--kwestie SLEUTEL] [--alle]
   samen taak toon <id>
-  samen taak wijzig <id> [--titel T] [--beschrijving B] [--voor PERSOON|niemand]
+  samen taak wijzig <id> [--titel T] [--vraag V|geen] [--beschrijving B] [--voor PERSOON|niemand]
                    [--deadline YYYY-MM-DD|geen] [--pagina ID|geen] [--link URL]... [--herinneren H]
                    [--kwestie SLEUTEL|geen]
   samen taak klaar <id> [--tekst T] [--aanleverlink URL]
   samen taak afronden <id> [--tekst T]
   samen taak heropenen <id> --tekst T
   samen taak vervallen <id> [--tekst T]
-  samen taak reactie <id> <tekst> [--concept]
+  samen taak reactie <id> <tekst> --beurt vraagt|meldt [--concept]
   samen taak volgen <id> aan|uit            reacties op de taak wel of niet meer horen (uit: tot je
                                             zelf weer reageert of opnieuw vermeld wordt)
   samen pagina reactie <id> <tekst> [--gesprek N] [--concept]   met --gesprek in een passagegesprek
   samen concepten                           klaargezette reacties die nog niet geplaatst of weg zijn
-  samen concept plaats <id> [--tekst T]     plaatsen als gewone reactie (met T: die tekst)
-  samen concept wijzig <id> <tekst>
+  samen concept plaats <id> [--tekst T] [--beurt B]   plaatsen als gewone reactie (met T: die tekst)
+  samen concept wijzig <id> <tekst> [--beurt B]
   samen concept verwijder <id>
   samen log [--project P] [--pagina ID] [--taak ID] [--voor PERSOON]
   samen escalaties [--na ID]                wat Jaap moet oppakken: reeks op, afgemeld, pauze, mail mislukt
@@ -68,6 +68,12 @@ const USAGE = `gebruik: samen <onderwerp> <actie> [opties] [--json]
 
   Concept (--concept): de reactie wordt niet geplaatst maar klaargezet voor Jaap. Alleen hij ziet
   hem, in de app en met samen concepten; er gaat geen melding of mail uit tot hij geplaatst is.
+
+  Vraag (--vraag): wat je van iemand vraagt, in één regel van hooguit 140 tekens. Die regel leest hij
+  op zijn lijst. Een agent die een taak aan iemand toewijst, geeft hem altijd mee.
+
+  Beurt (--beurt): vraagt legt de taak bij de ander, meldt is alleen ter informatie en laat de beurt
+  liggen waar hij ligt. Bij een concept kan wie het plaatst de keuze nog wijzigen.
 
   Kwestie: de sleutel van het repo-item dat een taak of pagina spiegelt (VBM-132), alleen met het
   eigenaarstoken. Een taak zonder eigen kwestie hoort bij die van zijn pagina.
@@ -91,6 +97,8 @@ const { positionals, values } = parseArgs({
     eigenaar: { type: 'string' },
     rol: { type: 'string' },
     titel: { type: 'string' },
+    vraag: { type: 'string' },
+    beurt: { type: 'string' },
     tekst: { type: 'string' },
     bestand: { type: 'string' },
     'tekst-bestand': { type: 'string' },
@@ -233,18 +241,26 @@ function personLine(p: any): void {
 
 function showTask(t: any): void {
   console.log(`${t.titel}`);
+  if (t.vraag) console.log(`  vraag: ${t.vraag}`);
   if (t.waarschuwing) console.log(`  Let op: ${t.waarschuwing}`);
   console.log(`  id ${t.id} · ${t.ref} · ${t.url}`);
   console.log(`  project ${t.project}${t.pagina_id ? ` · pagina ${t.pagina_id}` : ''}`);
   console.log(
     `  status ${t.status} · deadline ${t.deadline ?? '-'} · voor ${t.toegewezen_aan ? `${t.toegewezen_aan.naam}${t.toegewezen_aan.email ? ` <${t.toegewezen_aan.email}>` : ''}` : 'niemand'} · herinneren ${t.herinneren}`,
   );
+  if (t.aan_zet)
+    console.log(
+      `  aan zet: ${t.aan_zet === 'maker' ? `de maker (${t.maker})` : (t.toegewezen_aan?.naam ?? 'niemand')} sinds ${t.aan_zet_sinds}`,
+    );
   for (const link of t.links) console.log(`  link ${link}`);
   if (t.aanleverlink) console.log(`  aanleverlink ${t.aanleverlink}`);
   if (t.beschrijving) console.log(`\n${t.beschrijving}`);
   if (t.reacties.length) {
     console.log('\nReacties');
-    for (const r of t.reacties) console.log(`  ${r.aangemaakt}  ${r.auteur}: ${r.tekst}`);
+    for (const r of t.reacties)
+      console.log(
+        `  ${r.aangemaakt}  ${r.auteur}${r.beurt === 'meldt' ? ' (meldt)' : ''}: ${r.tekst}`,
+      );
   }
   if (t.concepten?.length) {
     console.log('\nConcepten (alleen voor Jaap)');
@@ -258,7 +274,7 @@ function conceptLine(k: any): string {
   const waar = k.taak
     ? `taak ${k.taak}`
     : `pagina ${k.pagina}${k.gesprek ? ` gesprek ${k.gesprek}` : ''}`;
-  return `concept ${k.id} · ${waar} · ${k.project}${k.kwestie ? ` · ${k.kwestie}` : ''} · ${k.leeftijd_uren} uur · ${k.auteur}: ${k.tekst}`;
+  return `concept ${k.id} · ${waar} · ${k.project}${k.kwestie ? ` · ${k.kwestie}` : ''} · ${k.leeftijd_uren} uur${k.beurt ? ` · ${k.beurt}` : ''} · ${k.auteur}: ${k.tekst}`;
 }
 
 function print(data: unknown, human: (d: any) => void): void {
@@ -564,6 +580,7 @@ async function main(): Promise<void> {
           defined({
             project: need(a1, 'project'),
             titel: need(values.titel, '--titel'),
+            vraag: values.vraag,
             beschrijving: values.beschrijving,
             toegewezen_aan: values.voor && personRef(values.voor),
             deadline: values.deadline,
@@ -600,6 +617,7 @@ async function main(): Promise<void> {
           `/v1/taken/${enc(need(a1, 'id'))}`,
           defined({
             titel: values.titel,
+            vraag: none(values.vraag, 'geen'),
             beschrijving: values.beschrijving,
             toegewezen_aan:
               values.voor === undefined
@@ -640,6 +658,7 @@ async function main(): Promise<void> {
     case 'taak reactie': {
       const answer = await api('POST', `/v1/taken/${enc(need(a1, 'id'))}/reacties`, {
         tekst: need(a2 ?? values.tekst, 'tekst'),
+        beurt: need(values.beurt, '--beurt vraagt|meldt'),
         ...(values.concept && { concept: true }),
       });
       return values.concept ? print(answer, (k) => console.log(conceptLine(k))) : printTask(answer);
@@ -759,7 +778,7 @@ async function main(): Promise<void> {
         await api(
           'POST',
           `/v1/concepten/${enc(need(a1, 'id'))}/plaatsen`,
-          defined({ tekst: a2 ?? values.tekst }),
+          defined({ tekst: a2 ?? values.tekst, beurt: values.beurt }),
         ),
         (d) =>
           console.log(
@@ -768,9 +787,11 @@ async function main(): Promise<void> {
       );
     case 'concept wijzig':
       return print(
-        await api('PATCH', `/v1/concepten/${enc(need(a1, 'id'))}`, {
-          tekst: need(a2 ?? values.tekst, 'tekst'),
-        }),
+        await api(
+          'PATCH',
+          `/v1/concepten/${enc(need(a1, 'id'))}`,
+          defined({ tekst: need(a2 ?? values.tekst, 'tekst'), beurt: values.beurt }),
+        ),
         (k) => console.log(conceptLine(k)),
       );
     case 'concept verwijder':

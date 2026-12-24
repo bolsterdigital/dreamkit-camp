@@ -162,6 +162,7 @@ test('004-paginas: briefings become pages, with every row and reference kept', (
         bewerkt: null,
         ingetrokken: null,
         oorsprong: null,
+        verlegt_beurt: 1,
       },
     );
     // The log is history: its soorten and gegevens stay as they were written.
@@ -325,7 +326,7 @@ test('017-profieltaal preserves an existing linked person, session, tasks and pe
         table === 'mails'
           ? 'SELECT *, aangemaakt AS verzendclaim_tot, NULL AS verzendclaim_aan FROM mails'
           : table === 'taken'
-            ? 'SELECT *, NULL AS kwestie FROM taken'
+            ? 'SELECT *, NULL AS kwestie, NULL AS vraag FROM taken'
             : `SELECT * FROM ${table}`,
       ),
     );

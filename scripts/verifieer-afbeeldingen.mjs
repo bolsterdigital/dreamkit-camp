@@ -31,6 +31,11 @@ const server = serve({
 });
 if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
 const local = 'http://127.0.0.1:' + server.address().port;
+// A task shows the comment form under its question while it is with the reader, and under the
+// comments after that (SAM-141).
+const VELD = ':is(#beurt, #reacties)';
+const geplaatst = (pad) => (url) =>
+  url.pathname === pad && ['#reacties', '#beurt'].includes(url.hash);
 const bestand = fileURLToPath(new URL('./fixtures/proef-poster.jpg', import.meta.url));
 const browser = await (
   process.env.BROWSER === 'webkit'
@@ -58,8 +63,8 @@ try {
     await page.locator('#reactie-tekst').fill('Hier is het beeld bij mijn suggestie.');
     await page.locator('#reactie-afbeelding').setInputFiles(bestand);
     await Promise.all([
-      page.waitForURL(local + pad + '#reacties'),
-      page.locator('#reacties form[action$="/reacties"] button[type="submit"]').click(),
+      page.waitForURL(geplaatst(pad)),
+      page.locator(`${VELD} form[action$="/reacties"] button[type="submit"]`).click(),
     ]);
     assert.equal(await page.locator('.bijlage-link img').count(), 2);
     for (const img of await page.locator('.bijlage-link img').all()) {
@@ -84,8 +89,7 @@ try {
         assert.equal((await page.goto(local + pad)).status(), 200);
         await page.evaluate(() => document.fonts.ready);
         await page.locator('.bijlagen-toevoegen summary').click();
-        const selector =
-          '.paginabijlagen summary, .paginabijlagen button[type="submit"], #reacties form[action$="/reacties"] button[type="submit"], input[type="file"], .bijlage-link';
+        const selector = `.paginabijlagen summary, .paginabijlagen button[type="submit"], ${VELD} form[action$="/reacties"] button[type="submit"], input[type="file"], .bijlage-link`;
         const check = await page.evaluate((selector) => {
           const failures = [];
           for (const el of document.querySelectorAll(selector)) {
@@ -250,12 +254,12 @@ try {
     assert.equal(await reaction.inputValue(), '');
     assert.match(await attachment.inputValue(), /eerste\.jpg$/);
     assert.match(await dragPage.locator('#reactie-afbeelding-status').innerText(), /PNG/);
-    assert.ok(await dragPage.locator('#reacties .afbeelding-verwijder').isHidden());
+    assert.ok(await dragPage.locator(`${VELD} .afbeelding-verwijder`).isHidden());
     assert.equal(await text.inputValue(), 'Alleen deze tekst.');
     const before = await dragPage.locator('.bijlage-link').count();
     await Promise.all([
-      dragPage.waitForURL(local + pad + '#reacties'),
-      dragPage.locator('#reacties form[action$="/reacties"] button[type="submit"]').click(),
+      dragPage.waitForURL(geplaatst(pad)),
+      dragPage.locator(`${VELD} form[action$="/reacties"] button[type="submit"]`).click(),
     ]);
     await dragPage.reload();
     assert.ok(
@@ -286,8 +290,8 @@ try {
     assert.match(await reaction.inputValue(), /gesleept.jpg$/);
     assert.equal(await attachment.inputValue(), '');
     await Promise.all([
-      dragPage.waitForURL(local + pad + '#reacties'),
-      dragPage.locator('#reacties form[action$="/reacties"] button[type="submit"]').click(),
+      dragPage.waitForURL(geplaatst(pad)),
+      dragPage.locator(`${VELD} form[action$="/reacties"] button[type="submit"]`).click(),
     ]);
     assert.equal(
       await dragPage.locator('#reacties a').filter({ hasText: 'gesleept.jpg' }).count(),
@@ -356,7 +360,7 @@ try {
   assert.equal(await overlay.locator('.afbeelding-drop-doel').count(), 1);
   await drop(0);
   assert.match(await reaction.inputValue(), /gesleept.jpg$/);
-  await dragPage.locator('#reacties .afbeelding-verwijder').click();
+  await dragPage.locator(`${VELD} .afbeelding-verwijder`).click();
 
   for (const locale of ['nl', 'en-GB', 'de-DE', 'it']) {
     state.at(new Date(+state.now() + 60_000).toISOString());

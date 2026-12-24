@@ -20,6 +20,7 @@ import { KlaarMeldenBody, NoteBody, PersonRef } from './bodies.ts';
 import { clientEnv, type ClientEnv } from './clientenv.ts';
 import { Slug } from '../domein/projects.ts';
 import {
+  BeurtKeuze,
   CommentBody,
   ConceptBody,
   EscalationQuery,
@@ -35,6 +36,7 @@ import {
   NewTask,
   OwnerNewPagina,
   OwnerMentionCommentBody,
+  OwnerTaskCommentBody,
   OwnerNewTask,
   OwnerPatchPagina,
   OwnerPassageReplyBody,
@@ -52,6 +54,7 @@ import {
   PatchProject,
   PatchTask,
   MentionCommentBody,
+  TaskCommentBody,
   TaskQuery,
   VolgenBody,
   VerzoekStatusBody,
@@ -71,6 +74,11 @@ export type Handeling = {
   query?: Schema;
   body?: Schema;
   stdioOnly?: true;
+  /**
+   * Fields this server asks for although the API does without: over HTTP a missing `beurt` counts
+   * as a question (SAM-141), but an agent has to choose.
+   */
+  verplicht?: readonly string[];
   /**
    * The owner-token variant (SAM-52: kwestie), for stdio only. Remote MCP runs every call
    * through the access layer, which never accepts these fields, so its list must not offer
@@ -98,6 +106,9 @@ const KWESTIE =
 
 const CONCEPT =
   'Met concept: true (alleen eigenaarstoken) wordt de reactie niet geplaatst maar klaargezet voor Jaap: alleen hij ziet hem, er gaat geen melding of mail uit tot hij hem plaatst. Een feitelijk antwoord plaats je zelf; een oordeel, toezegging, datum of vraag terug zet je als concept.';
+
+/** An agent says what its comment does to the turn; the API's own schemas leave it optional. */
+const metBeurt = { beurt: BeurtKeuze };
 
 const AllQuery = z
   .object({ alle: z.enum(['0', '1', 'true', 'false']).optional().describe('ook gearchiveerd') })
@@ -338,20 +349,21 @@ export const HANDELINGEN: Record<string, Handeling> = {
     route: 'POST /taken',
     titel: 'Nieuwe taak',
     uitleg:
-      'Een taak aanmaken in een project, eventueel toegewezen aan een persoon (id of mailadres) met deadline (YYYY-MM-DD). Camp mailt de toegewezene en herinnert zelf.',
+      'Een taak aanmaken in een project, eventueel toegewezen aan een persoon (id of mailadres) met deadline (YYYY-MM-DD). Wijs je de taak toe, geef dan vraag mee: in één regel wat je van die persoon vraagt. Camp mailt de toegewezene en herinnert zelf.',
     body: NewTask,
     eigenaar: { uitleg: ` ${KWESTIE}`, body: OwnerNewTask },
   },
   taak_toon: {
     route: 'GET /taken/:id',
     titel: 'Taak',
-    uitleg: 'Een taak met reacties en log.',
+    uitleg:
+      'Een taak met reacties en log. aan_zet zegt wie er nu iets moet doen: toegewezene, maker of null (niemand); aan_zet_sinds sinds wanneer.',
   },
   taak_wijzig: {
     route: 'PATCH /taken/:id',
     titel: 'Taak wijzigen',
     uitleg:
-      'Titel, beschrijving, links, toegewezene, deadline, pagina of herinneren wijzigen; null haalt toegewezene, deadline of pagina weg.',
+      'Titel, vraag, beschrijving, links, toegewezene, deadline, pagina of herinneren wijzigen; null haalt vraag, toegewezene, deadline of pagina weg.',
     body: PatchTask,
     eigenaar: { uitleg: ` ${KWESTIE}`, body: OwnerPatchTask },
   },
@@ -359,9 +371,10 @@ export const HANDELINGEN: Record<string, Handeling> = {
     route: 'POST /taken/:id/reacties',
     titel: 'Reageren op een taak',
     uitleg:
-      'Een reactie bij een taak plaatsen. Geef vermeldingen mee als persoons-id’s uit taak_vermeldingen: die mensen krijgen een melding.',
-    body: MentionCommentBody,
-    eigenaar: { uitleg: ` ${CONCEPT}`, body: OwnerMentionCommentBody },
+      'Een reactie bij een taak plaatsen. Zeg met beurt of je iets vraagt (de toegewezene is daarna aan zet) of alleen iets meldt (de beurt blijft waar hij ligt). Geef vermeldingen mee als persoons-id’s uit taak_vermeldingen: die mensen krijgen een melding.',
+    verplicht: ['beurt'],
+    body: TaskCommentBody.extend(metBeurt),
+    eigenaar: { uitleg: ` ${CONCEPT}`, body: OwnerTaskCommentBody.extend(metBeurt) },
   },
   taak_vermeldingen: {
     route: 'GET /taken/:id/vermeldingen',
@@ -388,7 +401,8 @@ export const HANDELINGEN: Record<string, Handeling> = {
     stdioOnly: true,
     route: 'PATCH /concepten/:concept',
     titel: 'Concept aanpassen',
-    uitleg: 'De tekst van een concept vervangen; het blijft een concept.',
+    uitleg:
+      'De tekst van een concept vervangen, en bij een taak ook beurt; het blijft een concept.',
     body: ConceptBody,
   },
   concept_plaatsen: {
@@ -396,7 +410,7 @@ export const HANDELINGEN: Record<string, Handeling> = {
     route: 'POST /concepten/:concept/plaatsen',
     titel: 'Concept plaatsen',
     uitleg:
-      'Een concept plaatsen als gewone reactie, met de melding die daarbij hoort; met tekst die tekst. Alleen als Jaap dat vraagt.',
+      'Een concept plaatsen als gewone reactie, met de melding die daarbij hoort; met tekst die tekst, en bij een taak met beurt die keuze. Alleen als Jaap dat vraagt.',
     body: PlaatsConceptBody,
   },
   concept_verwijderen: {
@@ -584,6 +598,8 @@ export async function callTool(
   }
   const method = methodOf(h);
   const unknown = Object.keys(rest);
+  for (const veld of h.verplicht ?? [])
+    if (rest[veld] === undefined) return result(`${veld} ontbreekt`, true);
   if (!h.body && unknown.length) return result(`onbekend veld: ${unknown.join(', ')}`, true);
 
   const headers: Record<string, string> = env.token ? { authorization: `Bearer ${env.token}` } : {};
@@ -616,6 +632,7 @@ const INSTRUCTIONS = `Camp (camp.dreamkit.eu): taken en pagina's die Jaap bij me
 - Een pagina is een leesstuk voor het hele project, van een soort: briefing, notitie, plan of idee. Taken kunnen eronder hangen (veld pagina bij een taak).
 - In de Markdown van een pagina kunnen blokken staan: een omheind codeblok \`\`\`samen:taak met als inhoud het id van een taak uit hetzelfde project (toont de actuele stand), of \`\`\`samen:takenlijst met optioneel regels "status: open" en "persoon: <id>" (de taken onder de pagina). Een ander blok of een taak uit een ander project weigert de API.
 - Taakstatus: open → klaar_gemeld (de toegewezene) → afgerond (een beheerder), of vervallen; heropenen kan met een reactie. Er wordt nooit iets gewist.
+- Een taak ligt bij de toegewezene of bij de maker (veld aan_zet). Antwoordt de toegewezene, dan ligt hij bij de maker en stoppen de herinneringen; een reactie van een agent met beurt vraagt legt hem terug.
 - Een weigering is één Nederlandse regel van de API. Met een projecttoken werk je alleen in dat ene project; tools met "Alleen met het eigenaarstoken" weigeren dan.`;
 
 type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };

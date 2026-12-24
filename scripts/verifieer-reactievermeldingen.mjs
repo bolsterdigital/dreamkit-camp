@@ -43,6 +43,9 @@ const doelen = [
 ];
 const laatste = async (doel) => (await state.owner('GET', doel.api)).body.reacties.at(-1);
 // The comment form, by its action: a page also has passage editors with data-mention-editor.
+// An answer under the question of a task lands on who has the task now (SAM-141).
+const naPlaatsen = (doel) => (url) =>
+  url.pathname === doel.path && ['#reacties', '#beurt'].includes(url.hash);
 const COMMENT_FORM = 'form[data-mention-editor][action$="/reacties"]';
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -182,7 +185,7 @@ try {
         await text.pressSequentially('?');
         if (locale === 'nl' && (width === 375 || width === 1280)) {
           await Promise.all([
-            page.waitForURL(`**${doel.path}#reacties`),
+            page.waitForURL(naPlaatsen(doel)),
             form.locator('button[type="submit"]').click(),
           ]);
           const reactie = await laatste(doel);
@@ -231,7 +234,7 @@ try {
       .locator(COMMENT_FORM)
       .screenshot({ path: `${out}/${doel.prefix}nl-375-zonder-script.png` });
     await Promise.all([
-      page.waitForURL(`**${doel.path}#reacties`),
+      page.waitForURL(naPlaatsen(doel)),
       page.locator(`${COMMENT_FORM} button[type="submit"]`).click(),
     ]);
     const reactie = await laatste(doel);

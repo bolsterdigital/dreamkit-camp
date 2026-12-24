@@ -35,7 +35,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { html, raw } from 'hono/html';
 import type { HtmlEscapedString } from 'hono/utils/html';
-import { TEXT_MAX } from '../api/bodies.ts';
+import { TEXT_MAX, VRAAG_MAX } from '../api/bodies.ts';
 import { bundledDreamkitCatalog, dreamkitMenu } from './dreamkit-menu.ts';
 import { dashGrants, revokeDashGrant, startDashGrant } from '../api/dash.ts';
 import { refusalField, Refusal } from '../errors.ts';
@@ -80,13 +80,14 @@ import {
   renderPage,
   samenBlokken,
 } from '../blocks/markdown.ts';
-import { makerOf } from '../meldingen/meldingen.ts';
 import { PAGINA_SOORTEN, type PaginaSoort } from '../domein/paginas.ts';
 import { PAGINAS } from './paginas-routes.ts';
 import { priveRoutes } from './persoonlijke-concepten.ts';
 import { schrijfschermen } from './pagina-schrijven.ts';
 import { werkidentiteit } from './werkidentiteit.ts';
 import { werkVersiePad, paginaOpslagRoutes } from './pagina-opslaan.ts';
+import { startpagina } from './startpagina.ts';
+import { makerOf } from '../meldingen/meldingen.ts';
 import { CITAAT_DICHT, leesbareVerwijzingen } from '../blocks/verwijzing.ts';
 import {
   mentionMarkdown,
@@ -174,6 +175,7 @@ const PAGINA_STATUS: Partial<Record<string, KopijSleutel>> = {
 };
 const FIELDS: Partial<Record<string, KopijSleutel>> = {
   titel: 'fieldTitle',
+  vraag: 'fieldQuestion',
   beschrijving: 'fieldDescription',
   links: 'fieldLinks',
   deadline: 'fieldDeadline',
@@ -279,6 +281,11 @@ export function webApp(opts: WebOptions) {
       .replace(/^\+0+/, '');
   const day = (iso: string) => html`<time datetime="${iso}">${dayFormat(iso)}</time>`;
   const moment = (iso: string) => html`<time datetime="${iso}">${momentFormat(iso)}</time>`;
+  /** The weekday and date of a moment, for what someone did lately. */
+  const weekdag = (iso: string) => {
+    const dag = kopij().datum(iso, { weekday: 'long', day: 'numeric', month: 'long', timeZone });
+    return html`<time datetime="${iso}">${dag}</time>`;
+  };
   const narrowUnit = (count: number, unit: 'minute' | 'hour' | 'day') =>
     new Intl.NumberFormat(kopij().tag, { style: 'unit', unit, unitDisplay: 'narrow' }).format(
       count,
@@ -603,6 +610,7 @@ export function webApp(opts: WebOptions) {
   const validatieTekst: Partial<Record<string, KopijSleutel>> = {
     aanleverlink: 'invalidWorkLink',
     titel: 'invalidTitle',
+    vraag: 'invalidQuestion',
     bericht_aan: 'shareUnavailable',
     tekst: 'invalidPageText',
     klaar_als: 'invalidPageText',
@@ -937,302 +945,6 @@ export function webApp(opts: WebOptions) {
       return c.redirect(bulk ? '/meldingen' : res.body.url, 303);
     });
 
-  // ------------------------------------------------------------- mijn taken
-
-  page('GET', '/', async (c) => {
-    const me = huidigePersoon();
-    if (!me)
-      return layout(
-        c,
-        tekstVoor('welcome'),
-        null,
-        html`<h1>Camp</h1>
-          <p>${tekstVoor('welcomeDetail')}</p>
-          ${loginLink('/')}`,
-      );
-    const alle = c.req.query('alle') === '1';
-    // The owner (SAM-18) also gets "Wacht op jou": every open task in his projects, as the
-    // access layer gives them to him (SAM-19).
-    const eigenaar = ownerPerson(db);
-    const isEigenaar = eigenaar !== undefined && Number(eigenaar.id) === me.persoon;
-    const [projecten, taken, paginas, open, prive, werk] = await Promise.all([
-      ask(me, 'GET', isEigenaar ? '/projecten?alle=1' : '/projecten'),
-      ask(me, 'GET', `/taken?persoon=${me.persoon}${alle ? '&alle=1' : ''}`),
-      ask(me, 'GET', '/paginas?activiteit=1'),
-      isEigenaar ? ask(me, 'GET', '/taken') : null,
-      ask(me, 'GET', '/persoonlijke-concepten'),
-      ask(me, 'GET', '/werkversies'),
-    ]);
-    // Without any project the person filter answers "unknown": then there is nothing.
-    const list = (a: Answer): Json[] => (a.status === 200 ? a.body : []);
-    const names = new Map(list(projecten).map((p) => [p.slug, p.naam]));
-
-    const active = list(projecten).filter((p) => p.status === 'actief');
-    const project = c.req.query('project') || '';
-    if (project && !active.some((p) => p.slug === project)) return notFoundPage(c, me);
-    const matches = (item: Json) => !project || item.project === project;
-    const homeUrl = (all: boolean) => {
-      const params = new URLSearchParams();
-      if (project) params.set('project', project);
-      if (all) params.set('alle', '1');
-      return params.size ? '/?' + params : '/';
-    };
-    const taskItem = (t: Json) =>
-      html`<li>
-        ${overzichtslink(`/t/${t.id}`, t.titel, html`${names.get(t.project) ?? t.project} · ${deadline(t)}`)}
-      </li>`;
-    const group = (title: string, items: Json[], empty?: string) =>
-      items.length
-        ? html`<h2>${title}</h2>
-            <ul class="overzichtsrijen" role="list">
-              ${items.map(taskItem)}
-            </ul>`
-        : empty
-          ? html`<h2>${title}</h2>
-              <p>${empty}</p>`
-          : '';
-    const mine = list(taken).filter(matches);
-    // Whose turn it is: a task reported done waits for him to close it; an open task whose
-    // newest comment is not his (nor his agents') waits for an answer.
-    const wachtOpJou = (() => {
-      if (!open) return '';
-      const owner = Number(eigenaar!.id);
-      const all = list(open).filter(matches);
-      const sub = (title: string, items: Json[], anchor: string) =>
-        items.length
-          ? html`<h3>${title}</h3>
-              <ul class="overzichtsrijen" role="list">
-                ${items.map(
-                  (t) =>
-                    html`<li>
-                      ${overzichtslink(
-                        `/t/${t.id}#${anchor}`,
-                        t.titel,
-                        html`${t.toegewezen_aan?.naam ?? tekstVoor('nobody')} ·
-                        ${names.get(t.project) ?? t.project} · ${deadline(t)}`,
-                      )}
-                    </li>`,
-                )}
-              </ul>`
-          : '';
-      const klaar = all.filter((t) => t.status === 'klaar_gemeld');
-      const uitstel = all.filter((t) => t.uitstel);
-      const vragen = all.filter(
-        (t) =>
-          t.status === 'open' &&
-          !t.uitstel &&
-          typeof t.laatste_reactie_van === 'string' &&
-          makerOf(t.laatste_reactie_van, owner) !== owner,
-      );
-      if (!klaar.length && !vragen.length && !uitstel.length)
-        return html`<span id="wacht-op-jou" hidden></span>`;
-      return html`<section class="wacht" aria-labelledby="wacht-op-jou">
-        <h2 id="wacht-op-jou">${tekstVoor('waitingOnYou')}</h2>
-        ${sub(tekstVoor('reported'), klaar, 'afhandelen-kop')}
-        ${sub(tekstVoor('unanswered'), vragen, 'reacties')}
-        ${
-          uitstel.length
-            ? html`<h3>${tekstVoor('extensionRequests')}</h3>
-                <ul class="overzichtsrijen" role="list">
-                  ${uitstel.map(
-                    (t) =>
-                      html`<li>
-                        ${overzichtslink(
-                          `/t/${t.id}#uitstel`,
-                          t.titel,
-                          htmlVoor(
-                            'projectNewDate',
-                            names.get(t.project) ?? t.project,
-                            day(t.uitstel.deadline),
-                          ),
-                        )}
-                        <div class="uitstel-inhoud">
-                          <p>${t.uitstel.tekst}</p>
-                          <div class="acties">
-                            ${neemUitstelOver(t, true)}
-                            <a class="knop knop-stil" href="/t/${t.id}#uitstel-antwoord"
-                              >${tekstVoor('reply')}</a
-                            >
-                          </div>
-                        </div>
-                      </li>`,
-                  )}
-                </ul>`
-            : ''
-        }
-      </section>`;
-    })();
-    const activeSlugs = new Set(active.map((p) => p.slug));
-    const activity = list(paginas)
-      .filter((b) => activeSlugs.has(b.project) && matches(b))
-      .map((b) => {
-        const comment = b.laatste_reactie?.tijd >= b.gewijzigd ? b.laatste_reactie : null;
-        return { b, comment, time: comment?.tijd ?? b.gewijzigd };
-      })
-      .sort((a, b) => b.time.localeCompare(a.time) || a.b.id.localeCompare(b.b.id))
-      .slice(0, 8);
-    const writers = new Map(
-      await Promise.all(
-        [...new Set(activity.filter((row) => row.b.laatste_reactie).map(({ b }) => b.project))].map(
-          async (slug) => {
-            const members = await ask(me, 'GET', '/projecten/' + slug + '/leden');
-            return [
-              slug,
-              wie(new Map(list(members).map((person) => [person.id, person.naam]))),
-            ] as const;
-          },
-        ),
-      ),
-    );
-    const archief = list(projecten).filter((p) => p.status === 'gearchiveerd');
-    const projects = active.filter((p) => !project || p.slug === project);
-
-    return layout(
-      c,
-      tekstVoor('dashboard'),
-      me,
-      html`<div class="overzicht">
-        <header class="overzicht-kop">
-          <h1>${tekstVoor('dashboard')}</h1>
-          ${
-            active.length
-              ? html`<form class="projectfilter" action="/" method="get">
-                  <label for="projectfilter"
-                    >${project ? tekstVoor('currentProject', names.get(project)) : tekstVoor('project')}</label
-                  >
-                  <select id="projectfilter" name="project">
-                    <option value="">${tekstVoor('allProjects')}</option>
-                    ${active.map((p) => html`<option value="${p.slug}" ${p.slug === project ? 'selected' : ''}>${p.naam}</option>`)}
-                  </select>
-                  ${alle ? html`<input type="hidden" name="alle" value="1" />` : ''}
-                  <button class="knop knop-stil" type="submit">
-                    ${tekstVoor('filterProject')}
-                  </button>
-                </form>`
-              : ''
-          }
-        </header>
-        <a class="werk-sprong" href="#mijn-werk">${tekstVoor('workJump')}</a>
-        <div class="kolommen startkolommen">
-          <section class="activiteit" aria-labelledby="recente-activiteit">
-            <h2 id="recente-activiteit">${tekstVoor('activity')}</h2>
-            ${
-              activity.length
-                ? html`<ol class="activiteiten" role="list">
-                    ${activity.map(
-                      ({ b, comment, time }) =>
-                        html`<li>
-                          <a
-                            class="overzichtslink activiteit-rij"
-                            href="/b/${b.id}${comment ? '#' + comment.anker : ''}"
-                            aria-labelledby="activiteit-${b.id}"
-                          >
-                            <div>
-                              <p class="activiteit-meta">
-                                <span>${names.get(b.project) ?? b.project}</span>
-                                ${comment ? reactieMoment(time) : moment(time)}
-                              </p>
-                              <span class="overzichtstitel" id="activiteit-${b.id}"
-                                >${b.titel}</span
-                              >
-                              <p class="overzicht-meta">
-                                ${comment ? tekstVoor('homeComment', writers.get(b.project)!(comment.auteur)) : tekstVoor(b.gewijzigd === b.aangemaakt ? 'homeCreated' : 'homeChanged')}${paginaStatus(b)}
-                              </p>
-                              ${comment ? html`<blockquote>${leesbareVerwijzingen(comment.tekst, tekstVoor('referenceUnavailable'))}</blockquote>` : ''}
-                            </div>
-                          </a>
-                          ${
-                            !comment && b.laatste_reactie
-                              ? html`<a
-                                  class="overzichtslink laatste-reactie"
-                                  href="/b/${b.id}#${b.laatste_reactie.anker}"
-                                >
-                                  <span
-                                    >${tekstVoor('homeComment', writers.get(b.project)!(b.laatste_reactie.auteur))}
-                                    · ${reactieMoment(b.laatste_reactie.tijd)}</span
-                                  >
-                                </a>`
-                              : ''
-                          }
-                        </li>`,
-                    )}
-                  </ol>`
-                : html`<p>${tekstVoor('noActivity')}</p>`
-            }
-          </section>
-          <aside class="werkbalk" id="mijn-werk" tabindex="-1">
-            ${wachtOpJou}
-            ${
-              [...list(prive), ...list(werk)].filter(matches).length
-                ? html`<section>
-                    <h2>${tekstVoor('privateDrafts')}</h2>
-                    <ul class="overzichtsrijen" role="list">
-                      ${[...list(prive), ...list(werk).map((b) => ({ ...b, werk: true }))]
-                        .filter(matches)
-                        .map(
-                          (b) =>
-                            html`<li>
-                              ${overzichtslink(b.werk ? werkVersiePad(b, me.persoon, identiteit) : `/c/${b.id}`, b.titel || tekstVoor('workUntitled'), html`${names.get(b.project) ?? b.project}${b.gedeeld ? html` · ${tekstVoor('published')}` : ''}`)}
-                            </li>`,
-                        )}
-                    </ul>
-                  </section>`
-                : ''
-            }
-            <section id="eigen-taken">
-              ${group(
-                tekstVoor('toDo'),
-                mine.filter((t) => t.status === 'open'),
-                tekstVoor('noOpenTasks'),
-              )}
-              ${group(
-                tekstVoor('awaitingCompletion'),
-                mine.filter((t) => t.status === 'klaar_gemeld'),
-              )}
-              ${
-                alle
-                  ? group(
-                      tekstVoor('completedOrCancelled'),
-                      mine.filter((t) => t.status === 'afgerond' || t.status === 'vervallen'),
-                    )
-                  : ''
-              }
-              <p>
-                ${
-                  alle
-                    ? html`<a href="${homeUrl(false)}">${tekstVoor('showOpenOnly')}</a>`
-                    : html`<a href="${homeUrl(true)}">${tekstVoor('showClosedToo')}</a>`
-                }
-              </p>
-            </section>
-            ${
-              projects.length
-                ? html`<section class="projecten">
-                    <h2>${tekstVoor('homeProjects')}</h2>
-                    <ul class="overzichtsrijen" role="list">
-                      ${projects.map(
-                        (p) => html`<li>${overzichtslink(`/p/${p.slug}`, p.naam)}</li>`,
-                      )}
-                    </ul>
-                  </section>`
-                : ''
-            }
-          </aside>
-        </div>
-        ${
-          archief.length
-            ? html`<details class="geschiedenis">
-                <summary>${tekstVoor('archivedProjects')}</summary>
-                <ul class="overzichtsrijen" role="list">
-                  ${archief.map((p) => html`<li>${overzichtslink(`/p/${p.slug}`, p.naam)}</li>`)}
-                </ul>
-              </details>`
-            : ''
-        }
-      </div>`,
-    );
-  });
-
   // ------------------------------------------------------------------- taak
 
   type Form = {
@@ -1245,6 +957,8 @@ export function webApp(opts: WebOptions) {
     fout: string;
     foutVeld?: string;
     status: number;
+    /** The tick that a comment only reports (SAM-141). */
+    meldt?: boolean;
     /** A refused comment under a task: who it mentioned, and where in the text (SAM-58). */
     vermeldingen?: number[];
     posities?: MentionPosition[];
@@ -1261,6 +975,7 @@ export function webApp(opts: WebOptions) {
     rows: Json[] | undefined,
     who: (a: string) => string,
     form?: Form,
+    meldt?: string,
   ) => {
     if (!rows?.length) return '';
     const inGesprek = rows[0].gesprek;
@@ -1301,6 +1016,7 @@ export function webApp(opts: WebOptions) {
                 ${err ? html`aria-invalid="true" aria-describedby="${veld}-fout"` : ''}
               >
 ${err?.tekst ?? k.tekst}</textarea>
+              ${meldtVinkje(meldt, err ? !!err.meldt : k.beurt === 'meldt')}
               <div class="knoppen">
                 <button class="knop">${tekstVoor('draftPlace')}</button>
                 <button class="knop knop-stil" formaction="${url}/opslaan">
@@ -1317,6 +1033,26 @@ ${err?.tekst ?? k.tekst}</textarea>
     </div>`;
   };
 
+  /**
+   * The tick under a comment on a task that leaves the turn where it is (SAM-141). `label` says it
+   * for this writer; without one the writer has no turn to move, and there is no tick.
+   */
+  const meldtVinkje = (label: string | undefined, aan = false) =>
+    label
+      ? html`<input type="hidden" name="beurtkeuze" value="1" />
+          <label class="vinkje"
+            ><input type="checkbox" name="meldt" value="1" ${aan ? 'checked' : ''} />
+            ${label}</label
+          >`
+      : '';
+  /** What the form of a comment says about the turn; undefined without the tick. */
+  const beurtUit = (form: Record<string, unknown>) =>
+    field(form, 'beurtkeuze') === '1'
+      ? field(form, 'meldt') === '1'
+        ? 'meldt'
+        : 'vraagt'
+      : undefined;
+
   const reactieKopieerlink = (href: string) =>
     html`<a
       class="reactie-link"
@@ -1326,12 +1062,75 @@ ${err?.tekst ?? k.tekst}</textarea>
       ><span aria-live="polite">${tekstVoor('copyCommentLink')}</span></a
     >`;
 
+  const reactieVeld = (id: string, label: string, text: string, err?: Form, mention = false) =>
+    html`<label for="${id}">${label}</label>
+      ${err ? html`<p id="${id}-fout" class="fout" role="alert">${err.fout} ${err.status === 422 && kopij().taal === 'nl' ? tekstVoor('retryComment') : ''}</p>` : ''}
+      <textarea
+        id="${id}"
+        name="tekst"
+        rows="4"
+        maxlength="${TEXT_MAX}"
+        required
+        ${
+          mention
+            ? html`data-mention-text aria-describedby="reactie-hint${err ? ` ${id}-fout` : ''}"
+              ${err ? html`aria-invalid="true"` : ''}`
+            : err
+              ? html`aria-invalid="true" aria-describedby="${id}-fout"`
+              : ''
+        }
+      >
+${text}</textarea>`;
+
+  /** What this writer may tick, and whether the form stands on top, under the question. */
+  type Beurtveld = { meldt?: string; boven?: boolean };
+
   /**
-   * The comments under a task or page, with the form for a new one. With `namen` (a task,
-   * SAM-58, or a page, SAM-66) that form mentions people as in a passage conversation: `@` and a
-   * name with the script, the list of names without it. `'na-publiceren'` is a task under a page
-   * in concept: nobody can be mentioned yet, and one line says so (SAM-59). A page in concept
-   * takes no comments at all, so it never needs that line.
+   * The form for a new comment. With `namen` (a task, SAM-58, or a page, SAM-66) it mentions
+   * people as in a passage conversation: `@` and a name with the script, the list of names
+   * without it. `'na-publiceren'` is a task under a page in concept: nobody can be mentioned yet,
+   * and one line says so (SAM-59). A page in concept takes no comments at all, so it never needs
+   * that line.
+   */
+  const nieuweReactie = (
+    base: string,
+    me: Person,
+    writable: boolean,
+    form?: Form,
+    namen?: Mention[] | 'na-publiceren',
+    beurt: Beurtveld = {},
+  ) => {
+    const nieuw = form?.veld === 'reacties' && !form.reactie ? form : undefined;
+    const vermelden = writable && Array.isArray(namen);
+    // The search for names: /t/<id>/vermeldingen; under a page /b/<id>/reacties/vermeldingen,
+    // because /b/<id>/vermeldingen is the wider search of passage conversations.
+    const zoekUrl = base.startsWith('/b/')
+      ? `${base}/reacties/vermeldingen`
+      : `${base}/vermeldingen`;
+    return writable || nieuw
+      ? html`<form
+          method="post"
+          class="formulier"
+          action="${base}/reacties"
+          enctype="multipart/form-data"
+          ${vermelden ? html`data-mention-editor data-mention-url="${zoekUrl}"` : ''}
+        >
+          ${vermelden ? html`<input type="hidden" name="vermeldingposities" value="${JSON.stringify(nieuw?.posities ?? [])}" />` : ''}
+          ${beurt.boven ? html`<input type="hidden" name="bovenaan" value="1" />` : ''}
+          ${reactieVeld('reactie-tekst', tekstVoor(beurt.boven ? 'yourAnswer' : 'yourComment'), nieuw ? nieuw.tekst : '', nieuw, vermelden)}
+          ${vermelden ? mentionParts('reactie', namen, nieuw?.vermeldingen) : ''}
+          <p class="hint">${tekstVoor('commentMarkdown')}</p>
+          ${writable ? reactieAfbeeldingVeld(SCREENSHOT_MIB[isSessionOwner(db, me) ? 'eigenaar' : 'deelnemer'], tekstVoor) : ''}
+          ${namen === 'na-publiceren' ? html`<p class="hint">${tekstVoor('mentionsAfterPublishing')}</p>` : ''}
+          ${meldtVinkje(beurt.meldt, nieuw?.meldt)}
+          ${writable ? html`<button class="knop" type="submit">${tekstVoor('postComment')}</button>` : ''}
+        </form>`
+      : html`<p>${tekstVoor('commentsAfterPublishing')}</p>`;
+  };
+
+  /**
+   * The comments under a task or page, with the form for a new one (nieuweReactie), unless the
+   * task page already shows that form on top, under what the task asks.
    */
   const thread = (
     base: string,
@@ -1342,37 +1141,11 @@ ${err?.tekst ?? k.tekst}</textarea>
     form?: Form,
     concepts?: Json[],
     namen?: Mention[] | 'na-publiceren',
+    beurtveld?: Beurtveld,
   ) => {
     const who = wie(leden);
     const error = form?.veld === 'reacties' ? form : undefined;
-    const field = (id: string, text: string, err?: Form, mention = false) =>
-      html`<label for="${id}"
-          >${id === 'reactie-tekst' ? tekstVoor('yourComment') : tekstVoor('commentText')}</label
-        >
-        ${err ? html`<p id="${id}-fout" class="fout" role="alert">${err.fout} ${err.status === 422 && kopij().taal === 'nl' ? tekstVoor('retryComment') : ''}</p>` : ''}
-        <textarea
-          id="${id}"
-          name="tekst"
-          rows="4"
-          maxlength="${TEXT_MAX}"
-          required
-          ${
-            mention
-              ? html`data-mention-text aria-describedby="reactie-hint${err ? ` ${id}-fout` : ''}"
-                ${err ? html`aria-invalid="true"` : ''}`
-              : err
-                ? html`aria-invalid="true" aria-describedby="${id}-fout"`
-                : ''
-          }
-        >
-${text}</textarea>`;
-    const nieuw = error && !error.reactie ? error : undefined;
-    const vermelden = writable && Array.isArray(namen);
-    // The search for names: /t/<id>/vermeldingen; under a page /b/<id>/reacties/vermeldingen,
-    // because /b/<id>/vermeldingen is the wider search of passage conversations.
-    const zoekUrl = base.startsWith('/b/')
-      ? `${base}/reacties/vermeldingen`
-      : `${base}/vermeldingen`;
+    const beurt = beurtveld ?? {};
     return html`<section
       aria-labelledby="reacties-kop"
       id="reacties"
@@ -1407,7 +1180,7 @@ ${text}</textarea>`;
                       ? html`<details class="wijzig" ${err ? 'open' : ''}>
                           <summary>${tekstVoor('editComment')}</summary>
                           <form class="formulier" method="post" action="${url}/bewerken">
-                            ${field('reactie-bewerken-' + r.id, err?.tekst ?? r.tekst, err)}
+                            ${reactieVeld('reactie-bewerken-' + r.id, tekstVoor('commentText'), err?.tekst ?? r.tekst, err)}
                             ${editable ? html`<div class="knoppen"><button class="knop">${tekstVoor('saveComment')}</button><button class="knop knop-stil" formnovalidate formaction="${url}/intrekken">${tekstVoor('withdrawComment')}</button></div>` : ''}
                           </form>
                         </details>`
@@ -1418,26 +1191,8 @@ ${text}</textarea>`;
             </ol>`
           : html`<p>${tekstVoor('noComments')}</p>`
       }
-      ${concepten(base, concepts, who, form)}
-      ${
-        writable || nieuw
-          ? html`<form
-              method="post"
-              class="formulier"
-              action="${base}/reacties"
-              enctype="multipart/form-data"
-              ${vermelden ? html`data-mention-editor data-mention-url="${zoekUrl}"` : ''}
-            >
-              ${vermelden ? html`<input type="hidden" name="vermeldingposities" value="${JSON.stringify(nieuw?.posities ?? [])}" />` : ''}
-              ${field('reactie-tekst', nieuw ? nieuw.tekst : '', nieuw, vermelden)}
-              ${vermelden ? mentionParts('reactie', namen, nieuw?.vermeldingen) : ''}
-              <p class="hint">${tekstVoor('commentMarkdown')}</p>
-              ${writable ? reactieAfbeeldingVeld(SCREENSHOT_MIB[isSessionOwner(db, me) ? 'eigenaar' : 'deelnemer'], tekstVoor) : ''}
-              ${namen === 'na-publiceren' ? html`<p class="hint">${tekstVoor('mentionsAfterPublishing')}</p>` : ''}
-              ${writable ? html`<button class="knop" type="submit">${tekstVoor('postComment')}</button>` : ''}
-            </form>`
-          : html`<p>${tekstVoor('commentsAfterPublishing')}</p>`
-      }
+      ${concepten(base, concepts, who, form, beurt.meldt)}
+      ${beurt.boven ? '' : nieuweReactie(base, me, writable, form, namen, beurt)}
     </section>`;
   };
   const projectLink = (slug: string, p: Answer) =>
@@ -1680,6 +1435,43 @@ ${typed('afhandelen')}</textarea>
           </form>
         </section>`
       : '';
+    // Whose turn it is (SAM-141). The assignee answers right under the question; without a question
+    // under the task itself. What the tick says depends on who writes, and there is none for a
+    // member whose comment moves nothing.
+    const open = t.status === 'open' && !t.uitstel && !!t.toegewezen_aan;
+    const bijMij = mine && t.aan_zet === 'toegewezene';
+    const vraag = t.vraag && leesbareVerwijzingen(t.vraag, tekstVoor('referenceUnavailable'));
+    const beurtveld: Beurtveld = {
+      boven: bijMij,
+      meldt:
+        !open || t.maker === `persoon:${t.toegewezen_aan.id}`
+          ? undefined
+          : mine
+            ? tekstVoor('comeBackLater')
+            : maker || beheerder || isEigenaar
+              ? tekstVoor('onlyInforms', t.toegewezen_aan.naam)
+              : undefined,
+    };
+    const beurt =
+      vraag || bijMij || (open && mine)
+        ? html`<section
+            class="beurt"
+            id="beurt"
+            tabindex="-1"
+            aria-labelledby="beurt-kop"
+            ${bijMij ? html`data-leave-warning="${tekstVoor('leaveWithUnsentReply')}"` : ''}
+          >
+            <h2 id="beurt-kop">${vraag || tekstVoor('withYou')}</h2>
+            ${
+              open && mine && !bijMij
+                ? html`<p class="stand" role="status">
+                    ${htmlVoor('answeredNow', weekdag(t.aan_zet_sinds), who(t.maker))}
+                  </p>`
+                : ''
+            }
+            ${bijMij ? nieuweReactie('/t/' + id, me, true, form, vermeldOpties, beurtveld) : ''}
+          </section>`
+        : '';
     const volgen = magVolgen
       ? html`<form
           method="post"
@@ -1803,6 +1595,7 @@ ${typed('uitstel')}</textarea>
         <h1${taalAttribuut}>${titel}</h1>
         ${notice ? html`<p class="stand" role="status">${notice}</p>` : ''} ${loose}
         ${kanBewerken ? html`<p><a class="knop knop-stil" href="/t/${t.id}/bewerken">${tekstVoor('editTask')}</a></p>` : ''}
+        ${vraag ? beurt : ''}
         <dl class="gegevens">
           <div>
             <dt>${tekstVoor('status')}</dt>
@@ -1812,6 +1605,14 @@ ${typed('uitstel')}</textarea>
             <dt>${tekstVoor('forPerson')}</dt>
             <dd>${t.toegewezen_aan ? persoonMetAvatar(t.toegewezen_aan.id, t.toegewezen_aan.naam) : tekstVoor('unassignedValue')}</dd>
           </div>
+          ${
+            t.aan_zet === 'maker'
+              ? html`<div>
+                  <dt>${tekstVoor('nowWith')}</dt>
+                  <dd>${reactieAuteur(leden, who, t.maker)}</dd>
+                </div>`
+              : ''
+          }
           <div>
             <dt>${tekstVoor('deadline')}</dt>
             <dd>${t.deadline ? deadline(t, false) : tekstVoor('none')}</dd>
@@ -1859,7 +1660,7 @@ ${typed('uitstel')}</textarea>
                 </ul>`
             : ''
         }
-        ${stand}
+        ${vraag ? '' : beurt} ${stand}
         ${
           t.aanleverlink
             ? html`<p>
@@ -1871,7 +1672,7 @@ ${typed('uitstel')}</textarea>
         }
         ${bijlagenSectie('/t/' + id, t.bijlagen ?? [], false, t.screenshot_upload, tekstVoor)}
         ${afhandelen} ${uitstel} ${volgen}
-        ${thread('/t/' + id, t.reacties, me, leden, true, form, t.concepten, vermeldOpties)}
+        ${thread('/t/' + id, t.reacties, me, leden, true, form, t.concepten, vermeldOpties, beurtveld)}
         <details class="geschiedenis">
           <summary>${tekstVoor('history')}</summary>
           <ol>
@@ -2913,6 +2714,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
           payload = {
             tekst: mentionMarkdown(tekst, posities),
             ...(vermeldingen.length && { vermeldingen }),
+            ...(prefix === 't' && { beurt: beurtUit(r.form) }),
           };
         }
         const res = await ask(
@@ -2921,13 +2723,16 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
           url,
           vermelden ? reactiePayload(payload, r.form.bestand) : payload,
         );
-        if (res.status < 300) return c.redirect(base + '#reacties', 303);
+        // An answer given on top of the page lands on who has the task now.
+        const anker = field(r.form, 'bovenaan') === '1' ? '#beurt' : '#reacties';
+        if (res.status < 300) return c.redirect(base + anker, 303);
         if (res.status === 401) return loggedOut(c, base);
         if (res.status === 404) return notFoundPage(c, r.me);
         const form: Form = {
           veld: 'reacties',
           tekst: r.invoer.tekst,
           reactie,
+          meldt: beurtUit(r.form) === 'meldt',
           status: res.status,
           fout: antwoordFout(res, 'retryComment'),
           ...mention,
@@ -2967,11 +2772,12 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
           : false;
         if (!hoort) return notFoundPage(c, r.me);
         const tekst = r.invoer.tekst;
+        const beurt = prefix === 't' ? beurtUit(r.form) : undefined;
         const res =
           action === 'plaatsen'
-            ? await ask(r.me, 'POST', `/concepten/${concept}/plaatsen`, { tekst })
+            ? await ask(r.me, 'POST', `/concepten/${concept}/plaatsen`, { tekst, beurt })
             : action === 'opslaan'
-              ? await ask(r.me, 'PATCH', `/concepten/${concept}`, { tekst })
+              ? await ask(r.me, 'PATCH', `/concepten/${concept}`, { tekst, beurt })
               : await ask(r.me, 'POST', `/concepten/${concept}/verwijderen`);
         if (res.status < 300) {
           if (hoort.gesprek) {
@@ -2995,6 +2801,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
           veld: 'concept',
           concept,
           tekst,
+          meldt: beurt === 'meldt',
           status: res.status,
           fout: antwoordFout(res, 'retryComment'),
         };
@@ -3006,6 +2813,30 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
   // ------------------------------------------------------------ pagina schrijven
 
   const identiteit = werkidentiteit(opts.authSecret);
+  page(
+    'GET',
+    '/',
+    startpagina({
+      db,
+      identiteit,
+      huidigePersoon,
+      ask,
+      layout,
+      notFoundPage,
+      loginLink,
+      tekstVoor,
+      htmlVoor,
+      overzichtslink,
+      deadline,
+      day,
+      weekdag,
+      moment,
+      reactieMoment,
+      paginaStatus,
+      neemUitstelOver,
+      wie,
+    }),
+  );
   const { bewerkPagina, nieuwePagina } = schrijfschermen({
     identiteit,
     ask,
@@ -3268,6 +3099,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
 
   type TaakInvoer = {
     titel: string;
+    vraag: string;
     beschrijving: string;
     deadline: string;
     voor: string;
@@ -3298,6 +3130,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
     const title = bewerken ? tekstVoor('editTask') : tekstVoor('newTask');
     const invoer = ingevuld ?? {
       titel: t?.titel ?? '',
+      vraag: t?.vraag ?? '',
       beschrijving: t?.beschrijving ?? '',
       deadline: t?.deadline ?? '',
       voor: String(t?.toegewezen_aan?.id ?? ''),
@@ -3345,6 +3178,18 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
             maxlength="500"
             required
             value="${invoer.titel}"
+          />
+          <label for="taak-vraag"
+            >${tekstVoor('taskQuestion')} <span class="hint">${tekstVoor('optional')}</span></label
+          >
+          <p class="hint" id="taak-vraag-hint">${tekstVoor('taskQuestionHint')}</p>
+          <input
+            type="text"
+            name="vraag"
+            id="taak-vraag"
+            maxlength="${VRAAG_MAX}"
+            aria-describedby="taak-vraag-hint"
+            value="${invoer.vraag}"
           />
           <label for="taak-beschrijving">${tekstVoor('description')}</label>
           <textarea name="beschrijving" id="taak-beschrijving" rows="5" maxlength="${TEXT_MAX}">
@@ -3425,6 +3270,7 @@ ${invoer.beschrijving}</textarea>
       if (!r.ok) return r.done;
       const invoer: TaakInvoer = {
         titel: field(r.form, 'titel') ?? '',
+        vraag: field(r.form, 'vraag') ?? '',
         beschrijving: field(r.form, 'beschrijving') ?? '',
         deadline: field(r.form, 'deadline') ?? '',
         voor: field(r.form, 'voor') ?? '',
@@ -3432,6 +3278,7 @@ ${invoer.beschrijving}</textarea>
       };
       const basis = {
         titel: invoer.titel,
+        ...(field(r.form, 'vraag') !== undefined && { vraag: invoer.vraag.trim() || null }),
         beschrijving: invoer.beschrijving,
         ...(field(r.form, 'deadline') !== undefined && { deadline: invoer.deadline || null }),
       };

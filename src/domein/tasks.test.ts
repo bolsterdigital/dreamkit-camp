@@ -123,7 +123,12 @@ test('changing a task: a new assignee is its own event, a closed task is not edi
   const changed = await call(
     'PATCH',
     `/v1/taken/${id}`,
-    { titel: 'Nieuw', toegewezen_aan: beheerder.id, deadline: '2026-12-12' },
+    {
+      titel: 'Nieuw',
+      vraag: 'Neem jij dit over?',
+      toegewezen_aan: beheerder.id,
+      deadline: '2026-12-12',
+    },
     { 'x-samen-agent': 'claude' },
   );
   assert.equal(changed.status, 200);
@@ -136,7 +141,11 @@ test('changing a task: a new assignee is its own event, a closed task is not edi
       [
         'agent:claude',
         'taak.gewijzigd',
-        { titel: { van: 'Oud', naar: 'Nieuw' }, deadline: { van: null, naar: '2026-12-12' } },
+        {
+          titel: { van: 'Oud', naar: 'Nieuw' },
+          vraag: { van: null, naar: 'Neem jij dit over?' },
+          deadline: { van: null, naar: '2026-12-12' },
+        },
       ],
     ],
   );

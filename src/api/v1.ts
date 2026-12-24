@@ -16,6 +16,7 @@ import {
   PersonRef,
   Text,
   Title,
+  VRAAG_MAX,
   WebUrl,
 } from './bodies.ts';
 import {
@@ -56,6 +57,7 @@ import { listMeldingen, ownerId } from '../meldingen/meldingen.ts';
 import { zetVolgen } from '../meldingen/volgen.ts';
 import { searchMentions } from '../domein/reactievermeldingen.ts';
 import { Kwestie, metPaginaKwestie, metTaakKwestie, zetKwestie } from '../domein/kwestie.ts';
+import { BEURTEN } from '../domein/aan-zet.ts';
 import type { Env } from '../toegang/principal.ts';
 import { listEvents, type Ctx } from '../domein/events.ts';
 import {
@@ -236,10 +238,21 @@ export const PaginaQuery = z
     verzoek_status: z.enum(VERZOEK_STATUSSEN).optional(),
   })
   .strict();
+/** What a task asks, in one line (SAM-141); null or left out shows the title. */
+export const TaakVraag = z
+  .string()
+  .trim()
+  .min(1, 'mag niet leeg zijn')
+  .max(VRAAG_MAX, `is te lang: hooguit ${VRAAG_MAX} tekens`)
+  .regex(/^[^\r\n\u2028\u2029]*$/, 'past op één regel')
+  .describe(
+    `Wat je van de toegewezene vraagt, in één regel van hooguit ${VRAAG_MAX} tekens; dit leest hij op zijn lijst. Verplicht als een agent een taak aan iemand toewijst.`,
+  );
 export const NewTask = z
   .object({
     project: Slug,
     titel: Title,
+    vraag: TaakVraag.nullish(),
     beschrijving: Text.optional(),
     links: Links.optional(),
     toegewezen_aan: PersonRef.nullish(),
@@ -274,6 +287,13 @@ export const VolgenBody = z.object({ volgen: z.boolean() }).strict();
 export const MentionCommentBody = CommentBody.extend({
   vermeldingen: z.array(z.number().int().positive()).max(100).optional(),
 }).strict();
+/** Whether a comment under a task asks something or only reports (SAM-141, aan-zet.ts). */
+export const BeurtKeuze = z
+  .enum(BEURTEN)
+  .describe(
+    'vraagt: de ander is daarna aan zet; meldt: alleen ter informatie, de beurt blijft waar hij ligt',
+  );
+export const TaskCommentBody = MentionCommentBody.extend({ beurt: BeurtKeuze.optional() }).strict();
 export const PassageReplyBody = z
   .object({
     tekst: Text.trim().min(1, 'mag niet leeg zijn'),
@@ -294,6 +314,9 @@ export const PassagePatchBody = z
 export const OwnerMentionCommentBody = MentionCommentBody.extend({
   concept: z.boolean().optional(),
 }).strict();
+export const OwnerTaskCommentBody = OwnerMentionCommentBody.extend({
+  beurt: BeurtKeuze.optional(),
+}).strict();
 export const OwnerPassageReplyBody = PassageReplyBody.extend({
   concept: z.boolean().optional(),
 }).strict();
@@ -302,9 +325,12 @@ function geenVermeldingInConcept(vermeldingen?: readonly number[]) {
   if (vermeldingen?.length)
     throw invalid('een concept vermeldt niemand: vermeld bij het plaatsen', 'vermeldingen');
 }
-export const ConceptBody = CommentBody;
+export const ConceptBody = CommentBody.extend({ beurt: BeurtKeuze.optional() }).strict();
 export const PlaatsConceptBody = z
-  .object({ tekst: Text.refine((s) => s.trim(), 'mag niet leeg zijn').optional() })
+  .object({
+    tekst: Text.refine((s) => s.trim(), 'mag niet leeg zijn').optional(),
+    beurt: BeurtKeuze.optional(),
+  })
   .strict();
 export const ConceptId = z
   .string()
@@ -728,20 +754,20 @@ export function v1App(opts: V1Options) {
   app.post('/taken/:id/reacties', async (c) => {
     const id = Id.parse(c.req.param('id'));
     const {
-      invoer: { tekst, concept, vermeldingen },
+      invoer: { tekst, concept, vermeldingen, beurt },
       afbeelding,
-    } = await leesReactie(c, OwnerMentionCommentBody, true);
+    } = await leesReactie(c, OwnerTaskCommentBody, true);
     if (concept) {
       if (afbeelding) throw invalid('een conceptreactie kan nog geen afbeelding bevatten');
       geenVermeldingInConcept(vermeldingen);
       const doel = { soort: 'taak', taak: id } as const;
       return c.json(
-        write(c, (ctx) => maakConcept(ctx, doel, tekst.trim(), publicUrl)),
+        write(c, (ctx) => maakConcept(ctx, doel, tekst.trim(), publicUrl, beurt)),
         201,
       );
     }
     write(c, (ctx) => {
-      const reactie = addComment(ctx, id, tekst.trim(), vermeldingen);
+      const reactie = addComment(ctx, id, tekst.trim(), vermeldingen, beurt);
       if (afbeelding) bewaarReactieAfbeelding(db, reactie, afbeelding);
     });
     return c.json(detail(id, c), 201);
@@ -799,14 +825,14 @@ export function v1App(opts: V1Options) {
   );
   app.patch('/concepten/:concept', async (c) => {
     const id = ConceptId.parse(c.req.param('concept'));
-    const { tekst } = await body(c, ConceptBody);
-    return c.json(write(c, (ctx) => wijzigConcept(ctx, id, tekst.trim(), publicUrl)));
+    const { tekst, beurt } = await body(c, ConceptBody);
+    return c.json(write(c, (ctx) => wijzigConcept(ctx, id, tekst.trim(), publicUrl, beurt)));
   });
   app.post('/concepten/:concept/plaatsen', async (c) => {
     const id = ConceptId.parse(c.req.param('concept'));
-    const { tekst } = await body(c, PlaatsConceptBody);
+    const { tekst, beurt } = await body(c, PlaatsConceptBody);
     return c.json(
-      write(c, (ctx) => plaatsConcept(ctx, c.env.principal, id, tekst?.trim())),
+      write(c, (ctx) => plaatsConcept(ctx, c.env.principal, id, tekst?.trim(), beurt)),
       201,
     );
   });

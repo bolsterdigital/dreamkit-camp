@@ -238,9 +238,10 @@ document.addEventListener('keydown', (event) => {
 
 // Keep unsubmitted task replies in the original tab. For same-tab navigation,
 // let the browser offer to stay on the task whenever a reply would be lost.
-const thread = document.querySelector('#reacties[data-leave-warning]');
-if (thread) {
-  const replies = [...thread.querySelectorAll('textarea:not([readonly])')];
+// The answer under the question of the task counts as well as the comments below (SAM-141).
+const guarded = [...document.querySelectorAll('[data-leave-warning]')];
+if (guarded.length) {
+  const replies = guarded.flatMap((el) => [...el.querySelectorAll('textarea:not([readonly])')]);
   function warnBeforeLeaving(event) {
     event.preventDefault();
     event.returnValue = true;
@@ -280,7 +281,7 @@ if (thread) {
     )
       return;
     if (!hasDraft()) return;
-    if (!confirm(thread.dataset.leaveWarning)) event.preventDefault();
+    if (!confirm(guarded[0].dataset.leaveWarning)) event.preventDefault();
     else window.removeEventListener('beforeunload', warnBeforeLeaving);
   });
 

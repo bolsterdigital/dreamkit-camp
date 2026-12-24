@@ -571,3 +571,36 @@ test('SAM-121 CLI explicitly manages readers and separate recipients with a vers
     if (vorige != null) db.prepare('UPDATE personen SET eigenaar=1 WHERE id=?').run(vorige);
   }
 });
+
+test('SAM-141: a comment on a task says whether it asks or reports; an agent asks in one line', async () => {
+  const agent = { SAMEN_AGENT: 'claude' };
+  await json(['project', 'nieuw', 'beurt', '--naam', 'Beurt']);
+  const p = await json(['persoon', 'nieuw', '--naam', 'Lezer', '--email', 'lezer@example.org']);
+  await json(['lid', 'toevoegen', 'beurt', String(p.id)]);
+  const nieuw = ['taak', 'nieuw', 'beurt', '--titel', 'Beeld', '--voor', String(p.id)];
+  const kaal = await samen(nieuw, agent);
+  assert.equal(kaal.code, 1);
+  assert.match(kaal.stderr, /geef vraag mee: één regel van hooguit 140 tekens/);
+  const taak = await json([...nieuw, '--vraag', 'Welk beeld kies je?'], agent);
+  assert.equal(taak.vraag, 'Welk beeld kies je?');
+  assert.equal(taak.aan_zet, 'toegewezene');
+
+  const reactie = ['taak', 'reactie', taak.id, 'Ter informatie.'];
+  const zonder = await samen(reactie, agent);
+  assert.equal(zonder.code, 2);
+  assert.match(zonder.stderr, /--beurt vraagt\|meldt ontbreekt/);
+  assert.equal((await samen([...reactie, '--beurt', 'misschien'], agent)).code, 1);
+  const na = await json([...reactie, '--beurt', 'meldt'], agent);
+  assert.equal(na.reacties.at(-1).beurt, 'meldt');
+
+  const concept = await json([...reactie, '--beurt', 'meldt', '--concept'], agent);
+  assert.equal(concept.beurt, 'meldt');
+  const pad = [String(concept.id), 'En nu?'];
+  const gewijzigd = await json(['concept', 'wijzig', ...pad, '--beurt', 'vraagt'], agent);
+  assert.equal(gewijzigd.beurt, 'vraagt');
+  const toon = await samen(['taak', 'toon', taak.id]);
+  assert.match(toon.stdout, /vraag: Welk beeld kies je\?/);
+  assert.match(toon.stdout, /aan zet: Lezer sinds/);
+  const leeg = await json(['taak', 'wijzig', taak.id, '--vraag', 'geen']);
+  assert.equal(leeg.vraag, null, 'a person may leave it out');
+});

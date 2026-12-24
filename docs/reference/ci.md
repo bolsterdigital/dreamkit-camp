@@ -22,11 +22,11 @@ Eén workflow, [verify.yml](../../.github/workflows/verify.yml), met één verei
 
 ## Wat er draait
 
-| Laag          | Commando                                                                                            | Bewaakt                                                                                                                              |
-| ------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Snel          | `npm ci`, `npm run verify` (Node 22.18+)                                                            | Prettier, TypeScript, unit- en routetests, toegangsgrenzen, migraties en de scoperegels hieronder                                    |
-| Werkgrens     | `node scripts/verifieer-werkgrens.mjs`, `verifieer-bewaarstatus.mjs`, `verifieer-gericht-delen.mjs` | Chrome en WebKit: privé werkversies, revisies, verloren antwoorden, rolwisseling, delen met gekozen lezers, met en zonder JavaScript |
-| Overige proef | de andere stappen in [verify.yml](../../.github/workflows/verify.yml)                               | Bediening, leesroutes, inbox, profielen, passagegesprekken, concepten, verwijzingen, afbeeldingen, video en actiegroepen             |
+| Laag          | Commando                                                                                            | Bewaakt                                                                                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Snel          | `npm ci`, `npm run verify` (Node 22.18+)                                                            | Prettier, TypeScript, unit- en routetests, toegangsgrenzen, migraties en de scoperegels hieronder                                                                                        |
+| Werkgrens     | `node scripts/verifieer-werkgrens.mjs`, `verifieer-bewaarstatus.mjs`, `verifieer-gericht-delen.mjs` | Chrome en WebKit: privé werkversies, revisies, verloren antwoorden, rolwisseling, delen met gekozen lezers, met en zonder JavaScript                                                     |
+| Overige proef | de andere stappen in [verify.yml](../../.github/workflows/verify.yml)                               | Bediening, leesroutes, wie er aan zet is (`verifieer-aan-zet.mjs`, zonder JavaScript), inbox, profielen, passagegesprekken, concepten, verwijzingen, afbeeldingen, video en actiegroepen |
 
 De browserproeven draaien allemaal bij elke productwijziging. De runtime, gedeelde CSS en revisielogica zijn te verweven om op bestandsnaam te kiezen. De proeven gebruiken Playwright; installeer lokaal WebKit met `npx playwright install webkit`.
 

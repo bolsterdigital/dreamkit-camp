@@ -675,6 +675,7 @@ test('a person names others by numeric id only; a project token may use the mail
   assert.equal((await asAgentA('GET', '/v1/taken?persoon=deel-a@example.org')).body.length, 2);
   const byMail = await asAgentA('PATCH', `/v1/taken/${ids.taakBeheerA}`, {
     toegewezen_aan: 'beheer-a@example.org',
+    vraag: 'Kijk je mee?',
   });
   assert.equal(byMail.body.toegewezen_aan.id, people.beheerderA.id);
 });

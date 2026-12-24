@@ -14,13 +14,14 @@ import { herstelVerwijzingen } from './verwijzingen.ts';
 // nothing. A concept never expires: what is not placed or deleted stays on the list.
 
 import { all, get, run, tx, type Db, type Row } from '../opslag/db.ts';
-import { conflict, forbidden, notFound } from '../errors.ts';
+import { conflict, forbidden, invalid, notFound } from '../errors.ts';
 import type { Ctx } from './events.ts';
 import { paginaKwestie, taakKwestie } from './kwestie.ts';
 import { replyPassage } from './passages.ts';
 import type { Principal } from '../toegang/principal.ts';
 import { plaatsPaginaReactie } from './reacties.ts';
 import { addComment } from './tasks.ts';
+import { beurtVan, verlegt, type Beurt } from './aan-zet.ts';
 
 /** Where a concept would go: under a task, under a page, or in a passage conversation. */
 export type ConceptDoel =
@@ -39,6 +40,8 @@ export type ConceptView = {
   titel: string;
   auteur: string;
   tekst: string;
+  /** Under a task: whether the comment asks something (SAM-141); null elsewhere. */
+  beurt: Beurt | null;
   aangemaakt: string;
   gewijzigd: string;
   leeftijd_uren: number;
@@ -69,6 +72,7 @@ function view(db: Db, row: Row, publicUrl: string, now: string): ConceptView {
     titel: String(row.titel),
     auteur: String(row.auteur),
     tekst: String(row.tekst),
+    beurt: taak ? beurtVan(row.verlegt_beurt) : null,
     aangemaakt: String(row.aangemaakt),
     gewijzigd: String(row.gewijzigd),
     leeftijd_uren: Math.max(
@@ -147,20 +151,23 @@ export function maakConcept(
   doel: ConceptDoel,
   tekst: string,
   publicUrl: string,
+  beurt?: Beurt,
 ): ConceptView {
   return tx(ctx.db, () => {
     checkDoel(ctx.db, doel);
     const id = Number(
       run(
         ctx.db,
-        `INSERT INTO concepten (taak_id, pagina_id, gesprek_id, auteur, oorsprong, tekst, aangemaakt, gewijzigd)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO concepten (taak_id, pagina_id, gesprek_id, auteur, oorsprong, tekst, verlegt_beurt,
+           aangemaakt, gewijzigd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         doel.soort === 'taak' ? doel.taak : null,
         doel.soort === 'taak' ? null : doel.pagina,
         doel.soort === 'passage' ? doel.gesprek : null,
         ctx.actor,
         ctx.oorsprong ?? null,
         tekst,
+        verlegt(beurt),
         ctx.now,
         ctx.now,
       ).lastInsertRowid,
@@ -169,12 +176,30 @@ export function maakConcept(
   });
 }
 
-/** Change the text of a concept; still nobody else sees it. */
-export function wijzigConcept(ctx: Ctx, id: number, tekst: string, publicUrl: string) {
+/** The choice for a comment under a task: a new one, or the one the concept was written with. */
+function beurtBij(row: Row, beurt: Beurt | undefined): Beurt {
+  if (beurt && !row.taak_id) throw invalid('beurt hoort alleen bij een reactie op een taak');
+  return beurt ?? beurtVan(row.verlegt_beurt);
+}
+
+/** Change the text of a concept, or what it does to the turn; still nobody else sees it. */
+export function wijzigConcept(
+  ctx: Ctx,
+  id: number,
+  tekst: string,
+  publicUrl: string,
+  beurt?: Beurt,
+) {
   return tx(ctx.db, () => {
-    const oud = String(find(ctx, id).tekst);
-    const nieuw = herstelVerwijzingen(tekst, oud, ctx.zicht);
-    run(ctx.db, 'UPDATE concepten SET tekst = ?, gewijzigd = ? WHERE id = ?', nieuw, ctx.now, id);
+    const row = find(ctx, id);
+    run(
+      ctx.db,
+      'UPDATE concepten SET tekst = ?, verlegt_beurt = ?, gewijzigd = ? WHERE id = ?',
+      herstelVerwijzingen(tekst, String(row.tekst), ctx.zicht),
+      verlegt(beurtBij(row, beurt)),
+      ctx.now,
+      id,
+    );
     return view(ctx.db, get(ctx.db, `${SELECT} WHERE c.id = ?`, id)!, publicUrl, ctx.now);
   });
 }
@@ -183,14 +208,21 @@ export function wijzigConcept(ctx: Ctx, id: number, tekst: string, publicUrl: st
  * Place a concept as an ordinary reaction by whoever places it (`ctx.actor`), with `tekst` if
  * given (an edit made just before placing), and delete the concept. Returns where it went.
  */
-export function plaatsConcept(ctx: Ctx, principal: Principal, id: number, tekst?: string) {
+export function plaatsConcept(
+  ctx: Ctx,
+  principal: Principal,
+  id: number,
+  tekst?: string,
+  keuze?: Beurt,
+) {
   return tx(ctx.db, () => {
     const row = find(ctx, id);
     const text = herstelVerwijzingen(tekst ?? String(row.tekst), String(row.tekst), ctx.zicht);
+    const beurt = beurtBij(row, keuze);
     const taak = row.taak_id as string | null;
     const pagina = row.pagina_id as string | null;
     let reactie: number | null = null;
-    if (taak) reactie = addComment(ctx, taak, text);
+    if (taak) reactie = addComment(ctx, taak, text, undefined, beurt);
     else if (row.gesprek_id != null)
       replyPassage(ctx, pagina!, Number(row.gesprek_id), principal, { tekst: text });
     else plaatsPaginaReactie(ctx, pagina!, text);

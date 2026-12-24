@@ -21,6 +21,7 @@ import { serve } from '@hono/node-server';
 import { chromium, webkit } from 'playwright';
 import { PUBLIC_URL, twoProjects } from '../src/testing.ts';
 import {
+  handmatig,
   publish,
   saveButton,
   raw,
@@ -460,8 +461,7 @@ for (const [name, type, launch] of [
       }
       if (javaScriptEnabled && !(await raw(first).isVisible())) await source(first);
       await raw(first).fill('Eerste kladtekst gewijzigd');
-      await saveButton(first).click();
-      await saved(first);
+      await handmatig(first, javaScriptEnabled);
       const newer = (await t.asDeelnemerA('GET', api)).body;
       assert.equal(newer.revisie, 2);
       await second.locator('button[name=herstel]').click();

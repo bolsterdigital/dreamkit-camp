@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { PUBLIC_URL } from '../../src/testing.ts';
-import { raw, saved, saveButton, source } from './pagina-bewaarproef.mjs';
+import { raw, source } from './pagina-bewaarproef.mjs';
 
 export const werk = (p) => p.locator('[name=werk]').inputValue();
 export const revisie = async (p) => Number(await p.locator('[name=revisie]').inputValue());
@@ -46,11 +46,6 @@ export function cache(p, id) {
         .find((copy) => copy.id === id),
     id,
   );
-}
-export async function handmatig(p, js) {
-  if (js) await saveButton(p).click();
-  else await Promise.all([p.waitForNavigation(), saveButton(p).click()]);
-  await saved(p);
 }
 export async function pauzeer(p) {
   await p.clock.install();

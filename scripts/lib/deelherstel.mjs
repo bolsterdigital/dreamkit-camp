@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { source, saved, saveButton } from './pagina-bewaarproef.mjs';
+import { handmatig, source } from './pagina-bewaarproef.mjs';
 
 export async function deelherstel(t, base, ctx, script, prive, stap) {
   const { beheerderA, deelnemerA, deelnemerB } = t.people;
@@ -71,8 +71,7 @@ export async function deelherstel(t, base, ctx, script, prive, stap) {
   await two.fill('#pagina-tekst', 'Andere tekst');
   if (!prive) await two.fill('#pagina-klaar-als', 'Ander doel');
   else await two.selectOption('#pagina-soort', 'notitie');
-  await saveButton(two).click();
-  if (script) await saved(two);
+  await handmatig(two, script);
   await two.close();
   const tweede = await read();
   assert.equal(tweede.tekst, 'Andere tekst');

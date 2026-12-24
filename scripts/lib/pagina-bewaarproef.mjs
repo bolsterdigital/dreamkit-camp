@@ -64,6 +64,14 @@ export async function saved(page) {
     () => document.querySelector('[data-bewaarstatus]')?.textContent.trim() === 'Bewaard',
   );
 }
+// With the script, the status leaves "Bewaard" on every edit and returns only
+// after the server confirmed that very text. Without it, the previous page can
+// still say "Bewaard", so wait for the page that answers this save.
+export async function handmatig(p, js) {
+  if (js) await saveButton(p).click();
+  else await Promise.all([p.waitForNavigation(), saveButton(p).click()]);
+  await saved(p);
+}
 export async function source(page) {
   const more = page.locator('[data-editor-more]');
   if (!(await more.evaluate((e) => e.open))) await more.locator(':scope > summary').click();

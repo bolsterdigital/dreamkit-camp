@@ -108,10 +108,10 @@ export async function deelVerzoek(page, t, base, gate, key, taal, script, concep
     assert.equal(await page.inputValue('#pagina-klaar-als'), werk.klaar_als);
     await controle();
     const [herstel] = await Promise.all([
-      page.waitForResponse((r) => r.request().method() === 'POST'),
+      page.waitForNavigation(),
       page.click('button[name=herstel]'),
     ]);
-    assert.ok([200, 303].includes(herstel.status()));
+    assert.equal(herstel.status(), 200);
     if (script) await saved(page);
     await kies();
   }

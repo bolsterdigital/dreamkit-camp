@@ -11,6 +11,7 @@ Eén workflow, [verify.yml](../../.github/workflows/verify.yml), met één verei
 | Workflows van buitenstaanders | elke run vraagt goedkeuring van een beheerder, niet alleen de eerste                           |
 | Secrets                       | geen. De workflow gebruikt alleen het eigen leestoken, met `contents: read` en `actions: read` |
 | Externe actions               | vastgezet op een commit                                                                        |
+| Secret scanning               | aan, met push protection: GitHub weigert een push met een herkende sleutel                     |
 
 ## Uitvoergrens en bijdragen van buiten
 
@@ -42,9 +43,9 @@ De browserproeven draaien allemaal bij elke productwijziging. De runtime, gedeel
 
 Deze proeven draaien niet in CI. Wie een genoemd bestand wijzigt, draait de proef lokaal en noemt de uitkomst in de PR.
 
-| Proef                                 | Waarom niet in CI                                                                         | Draai hem bij een wijziging aan                                                                     |
-| ------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `scripts/verifieer-taakvertaling.mjs` | Vraagt Ollama met een taalmodel van 4,7 GB. [Zo draai je hem](taakvertaling.md#leesproef) | `src/taal/vertaling.ts`, `src/domein/verwijzingen.ts`, het standaardmodel of de versie van `tinyld` |
+| Proef                                 | Waarom niet in CI                                                                         | Draai hem bij een wijziging aan                                                                                                                 |
+| ------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/verifieer-taakvertaling.mjs` | Vraagt Ollama met een taalmodel van 4,7 GB. [Zo draai je hem](taakvertaling.md#leesproef) | `src/taal/vertaling.ts`, `src/domein/verwijzingen.ts`, `markdownVorm` in `src/blocks/markdown.ts`, het standaardmodel of de versie van `tinyld` |
 
 Elke andere `scripts/verifieer-*.mjs` draait in [verify.yml](../../.github/workflows/verify.yml), rechtstreeks of via een npm-script. [browser-proofs.test.mjs](../../scripts/gates/browser-proofs.test.mjs) leest deze tabel en faalt als een proef op geen van beide plekken staat, of als hier een proef staat die niet bestaat, geen reden of bestanden heeft of toch in CI draait.
 

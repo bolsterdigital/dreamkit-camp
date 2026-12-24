@@ -119,7 +119,7 @@ try {
         await page.screenshot({ path: destination + '/overzicht.png', fullPage: true });
       if (width <= 320) {
         const jump = page.locator('.werk-sprong');
-        await jump.click();
+        await Promise.all([page.waitForNavigation(), jump.click()]);
         assert.equal(new URL(page.url()).hash, '#mijn-werk');
         assert.ok(await page.locator('#mijn-werk').isVisible());
       }
@@ -132,7 +132,7 @@ try {
         label,
       );
       await select.selectOption('b');
-      await button.click();
+      await Promise.all([page.waitForNavigation(), button.click()]);
       assert.equal(new URL(page.url()).searchParams.get('project'), 'b', label);
       assert.equal(await select.inputValue(), 'b', label);
       const projectLabel = form.locator('label[for="projectfilter"]');
@@ -165,16 +165,16 @@ try {
         label,
       );
       await page.locator('select[name="project"]').selectOption('a');
-      await page.locator('.projectfilter button').click();
+      await Promise.all([page.waitForNavigation(), page.locator('.projectfilter button').click()]);
       const link = page.locator('a[href^="/b/' + t.ids.gepubliceerdA + '#reactie-"]').first();
-      await link.click();
+      await Promise.all([page.waitForNavigation(), link.click()]);
       assert.ok(await page.locator(new URL(page.url()).hash).isVisible(), label);
       await page.goto(PUBLIC_URL + '/p/a');
       await page.evaluate(() => document.fonts.ready);
       for (const href of ['/t/' + t.ids.taakA, '/b/' + t.ids.gepubliceerdA]) {
         const row = page.locator('a[href="' + href + '"]');
         await checkRow(row, label + ' ' + href);
-        await row.press('Enter');
+        await Promise.all([page.waitForNavigation(), row.press('Enter')]);
         assert.equal(new URL(page.url()).pathname, href);
         await page.goBack();
       }

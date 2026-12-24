@@ -51,17 +51,23 @@ try {
     assert.equal((await page.goto(PUBLIC_URL + '/p/a/nieuw')).status(), 200);
     await page.locator('#pagina-titel').fill(form.titel);
     await page.locator('#pagina-tekst').fill(tekst);
-    await page.getByRole('button', { name: 'Voorbeeld' }).click();
+    await Promise.all([
+      page.waitForNavigation(),
+      page.getByRole('button', { name: 'Voorbeeld' }).click(),
+    ]);
     assert.equal(new URL(page.url()).pathname, '/p/a/voorbeeld');
     assert.equal(await page.locator('.voorbeeld .document-grafiek').count(), 1);
     assert.equal(await page.locator('.voorbeeld .document-details').count(), 1);
 
     assert.equal((await page.goto(PUBLIC_URL + path)).status(), 200);
     await page.evaluate(() => document.fonts.ready);
-    await page
-      .getByRole('navigation', { name: 'Inhoudsopgave' })
-      .getByText('Meetmethode en maandcijfers')
-      .click();
+    await Promise.all([
+      page.waitForNavigation(),
+      page
+        .getByRole('navigation', { name: 'Inhoudsopgave' })
+        .getByText('Meetmethode en maandcijfers')
+        .click(),
+    ]);
     assert.equal(new URL(page.url()).hash, '#document-tekst-kop-2');
     assert.equal(await page.locator(':target').textContent(), 'Meetmethode en maandcijfers');
     const summary = page.locator('.document-details summary');

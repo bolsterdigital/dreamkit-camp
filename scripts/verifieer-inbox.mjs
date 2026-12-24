@@ -184,11 +184,14 @@ try {
   await panel.getByText('Mitteilungen konnten nicht geladen werden.').waitFor();
   await desktop.close();
   const mobile = await openPage(state.cookies.deelnemerA, 320, false);
-  await mobile.locator('a.inbox-rij').first().click();
+  await Promise.all([mobile.waitForNavigation(), mobile.locator('a.inbox-rij').first().click()]);
   assert.ok(mobile.url().includes('/t/' + state.ids.taakA + '#reactie-'));
   assert.equal((await state.asDeelnemerA('GET', '/v1/mijn-meldingen')).body.items[0].gelezen, 0);
   await mobile.goto(local + path);
-  await mobile.locator('.inbox-item .inbox-zonder-js button').first().click();
+  await Promise.all([
+    mobile.waitForNavigation(),
+    mobile.locator('.inbox-item .inbox-zonder-js button').first().click(),
+  ]);
   assert.ok(mobile.url().includes('/t/' + state.ids.taakA + '#reactie-'));
   assert.equal((await state.asDeelnemerA('GET', '/v1/mijn-meldingen')).body.items[0].gelezen, 1);
   await state.asBeheerderA('POST', '/v1/taken/' + state.ids.taakA + '/reacties', {
@@ -212,7 +215,7 @@ try {
   const field = target.locator('textarea');
   assert.ok(await field.evaluate((el) => el.labels.length === 1 && el.labels[0].control === el));
   await field.fill('   ');
-  await target.locator('button').first().click();
+  await Promise.all([mobile.waitForNavigation(), target.locator('button').first().click()]);
   const invalid = mobile.locator('textarea[aria-invalid="true"]');
   assert.ok(
     await invalid.evaluate(

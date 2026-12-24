@@ -329,7 +329,7 @@ try {
   ]) {
     await gewoon.goto(local + pad + anker(id));
     const link = kopieerlink(await zichtbaarDoel(gewoon, anker(id)));
-    await link.click();
+    await Promise.all([gewoon.waitForNavigation(), link.click()]);
     assert.equal(gewoon.url(), href(pad, anker(id)));
     await zichtbaarDoel(gewoon, anker(id));
   }
@@ -337,7 +337,7 @@ try {
   const inboxLink = gewoon
     .locator('a.inbox-rij[href="' + pagina + '#' + gesprekAnker + '"]')
     .first();
-  await inboxLink.click();
+  await Promise.all([gewoon.waitForNavigation(), inboxLink.click()]);
   assert.equal(gewoon.url(), gesprekLink);
   assert.ok(await gewoon.locator('#' + gesprekAnker + ':target').isVisible());
   const gespreksrij = gewoon.locator('[data-passage-links] a[href="#' + gesprekAnker + '"]');

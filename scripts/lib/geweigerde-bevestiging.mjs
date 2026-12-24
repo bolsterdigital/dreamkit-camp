@@ -20,9 +20,9 @@ async function submit(page, button, code) {
   const response = page.waitForResponse(
     (r) => r.request().isNavigationRequest() && r.request().method() === 'POST',
   );
-  await button.click();
+  // A 303 is only the first answer: the previous page may still say "Bewaard".
+  await Promise.all([page.waitForNavigation(), button.click()]);
   assert.equal((await response).status(), code);
-  await page.waitForLoadState();
 }
 
 async function edit(page, data, js, personal) {

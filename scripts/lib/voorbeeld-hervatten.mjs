@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { raw, saveButton, saved, source, status } from './pagina-bewaarproef.mjs';
+import { handmatig, raw, saveButton, saved, source, status } from './pagina-bewaarproef.mjs';
 
 const werk = (page) => page.locator('[name=werk]').inputValue();
 const klaar = (page) => page.locator('#pagina-klaar-als');
@@ -127,8 +127,7 @@ async function verifieerMeerregeligVoorbeeld({ t, context, open, project }) {
         const klaarAls = 'Eerste eis\nTweede eis';
         await raw(page).fill(tekst);
         if (manager) await klaar(page).fill(klaarAls);
-        await saveButton(page).click();
-        await saved(page);
+        await handmatig(page, javaScriptEnabled);
         const id = await werk(page);
         const read = manager ? t.asBeheerderA : t.asDeelnemerA;
         const api = `${manager ? '/v1/werkversies' : '/v1/persoonlijke-concepten'}/${id}`;
@@ -180,8 +179,7 @@ export async function verifieerHervatNaVoorbeeld({ t, context, open, nextOversiz
       const klaarAls = 'Bewaarde eis\nTweede eis';
       await raw(page).fill(tekst);
       await klaar(page).fill(klaarAls);
-      await saveButton(page).click();
-      await saved(page);
+      await handmatig(page, false);
       const id = await werk(page);
       const editor = new URL(page.url());
       assert.equal(editor.pathname, path);
@@ -216,7 +214,7 @@ export async function verifieerHervatNaVoorbeeld({ t, context, open, nextOversiz
         const link = page.getByRole('link', { name: 'Editor opnieuw openen' });
         await link.waitFor();
         assert.equal(await link.getAttribute('href'), editorUrl);
-        await link.click();
+        await Promise.all([page.waitForNavigation(), link.click()]);
         assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, editorUrl);
         assert.equal(await werk(page), id);
         assert.equal(await titel(page).inputValue(), before.body.titel);
@@ -252,7 +250,7 @@ export async function verifieerHervatNaVoorbeeld({ t, context, open, nextOversiz
       const link = page.getByRole('link', { name: 'Editor opnieuw openen' });
       await link.waitFor();
       assert.equal(await link.getAttribute('href'), action.pathname + action.search);
-      await link.click();
+      await Promise.all([page.waitForNavigation(), link.click()]);
       assert.equal(await werk(page), id);
       assert.equal(await page.locator('[name=revisie]').inputValue(), '0');
       const api = `/v1/werkversies/${id}`;
@@ -261,8 +259,7 @@ export async function verifieerHervatNaVoorbeeld({ t, context, open, nextOversiz
       await titel(page).fill('Eerste formulier');
       await raw(page).fill('Gecorrigeerde tekst');
       await klaar(page).fill('Gecorrigeerde eis');
-      await saveButton(page).click();
-      await saved(page);
+      await handmatig(page, false);
       const confirmed = await t.asBeheerderA('GET', api);
       assert.equal(confirmed.status, 200);
       assert.equal(confirmed.body.tekst, 'Gecorrigeerde tekst');

@@ -104,6 +104,12 @@ const stand = async () => {
   return (await state.as({ cookie: session })('GET', '/v1/taken/' + taakA)).body.volgen;
 };
 
+// The second time the address already ends in #volgen, so wait for the page itself.
+async function volg(page, knop) {
+  await Promise.all([page.waitForNavigation(), knop.click()]);
+  assert.ok(page.url().endsWith(path + '#volgen'));
+}
+
 const knoppen = {
   nl: ['Niet meer volgen', 'Volgen'],
   'en-GB': ['Unfollow', 'Follow'],
@@ -137,7 +143,7 @@ try {
       if (locale === 'nl' && width === 375)
         await page.screenshot({ path: `${out}/nl-375-pagina.png`, fullPage: true });
 
-      await Promise.all([page.waitForURL(`**${path}#volgen`), knop.click()]);
+      await volg(page, knop);
       assert.equal((await knop.innerText()).trim(), aan, label);
       assert.equal((await stand()).volgt, false, label);
       metrics = await fits(page);
@@ -148,7 +154,7 @@ try {
           .locator('form.volgen')
           .screenshot({ path: `${out}/${locale}-${width}-volgt-niet.png` });
 
-      await Promise.all([page.waitForURL(`**${path}#volgen`), knop.click()]);
+      await volg(page, knop);
       assert.equal((await knop.innerText()).trim(), uit, label);
       assert.equal((await stand()).volgt, true, label);
       assert.deepEqual(errors, [], label);

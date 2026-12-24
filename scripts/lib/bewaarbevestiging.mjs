@@ -95,7 +95,10 @@ export async function verifieerUploadBewaren({ t, context, open, publish }) {
         if (variant === 'hervatten') {
           await p.close();
           p = await open(ctx, '/p/a');
-          await p.locator(`a.overzichtslink[href*="?werk=${workId}"]`).click();
+          await Promise.all([
+            p.waitForNavigation(),
+            p.locator(`a.overzichtslink[href*="?werk=${workId}"]`).click(),
+          ]);
           await waitStatus(p, prive);
         }
         if (variant === 'beeld') {

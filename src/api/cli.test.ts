@@ -604,3 +604,41 @@ test('SAM-141: a comment on a task says whether it asks or reports; an agent ask
   const leeg = await json(['taak', 'wijzig', taak.id, '--vraag', 'geen']);
   assert.equal(leeg.vraag, null, 'a person may leave it out');
 });
+
+test('SAM-142: samen opruim lists what was left, and its commands close it', async () => {
+  await json(['project', 'nieuw', 'opruimproef', '--naam', 'Proefproject opruimen']);
+  const leeg = await samen(['opruim', 'opruimproef']);
+  assert.equal(leeg.code, 0, leeg.stderr);
+  assert.equal(leeg.stdout.match(/: 0$/gm)?.length, 4);
+
+  const pagina = await json([
+    ...['pagina', 'nieuw', 'opruimproef', '--titel', 'Proefpagina'],
+    ...['--tekst', 'Een alinea.', '--status', 'gepubliceerd'],
+  ]);
+  const taak = await json(['taak', 'nieuw', 'opruimproef', '--titel', 'Van niemand']);
+  const start = await fetch(`${url}/v1/paginas/${pagina.id}/passages`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ citaat: 'alinea', versie: pagina.gewijzigd, tekst: 'Verwerkt.' }),
+  });
+  const { id: gesprek } = (await start.json()) as { id: number };
+
+  const lijst = await samen(['opruim', 'opruimproef']);
+  assert.equal(lijst.code, 0, lijst.stderr);
+  assert.match(lijst.stdout, new RegExp(`${taak.id}  0 dagen stil  Van niemand`));
+  const commando = `samen pagina gesprek ${pagina.id} ${gesprek} opgelost`;
+  assert.ok(lijst.stdout.includes(commando), lijst.stdout);
+  const gedaan = await samen(commando.split(' ').slice(1));
+  assert.equal(gedaan.stdout.trim(), `gesprek ${gesprek} bij pagina ${pagina.id} · opgelost`);
+  const na = await json(['opruim', 'opruimproef']);
+  assert.deepEqual(
+    na.groepen.map((g: any) => g.punten.length),
+    [0, 1, 0, 0],
+  );
+
+  const onbekend = await samen(['opruim', 'bestaat-niet']);
+  assert.equal(onbekend.code, 1);
+  assert.match(onbekend.stderr, /^onbekend project bestaat-niet$/);
+  const zonderStatus = await samen(['pagina', 'gesprek', pagina.id, String(gesprek)]);
+  assert.equal(zonderStatus.code, 2);
+});

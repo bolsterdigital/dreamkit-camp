@@ -28,3 +28,34 @@ export function clientEnv(): ClientEnv {
     agent: setting('SAMEN_AGENT'),
   };
 }
+
+/** What the API answered: its JSON, or its refusal in `data.error`. Status 0: no connection. */
+export type Antwoord = { ok: boolean; status: number; data: any };
+
+/** One request to the API with the token and agent of `env`; the CLI and the MCP server share it. */
+export async function stuur(
+  env: ClientEnv,
+  method: string,
+  pad: string,
+  body?: unknown,
+  request: typeof fetch = fetch,
+): Promise<Antwoord> {
+  const headers: Record<string, string> = env.token ? { authorization: `Bearer ${env.token}` } : {};
+  if (env.agent) headers['x-samen-agent'] = env.agent;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await request(new URL(pad, env.baseUrl), {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    const error = `kan ${env.baseUrl} niet bereiken (${(err as Error).message})`;
+    return { ok: false, status: 0, data: { error } };
+  }
+  if (res.status === 204) return { ok: true, status: 204, data: null };
+  const data = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as any;
+  if (res.ok) return { ok: true, status: res.status, data };
+  return { ok: false, status: res.status, data: { error: data?.error ?? `HTTP ${res.status}` } };
+}

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // The MCP server of Camp (SAM-6): a thin layer over the HTTP API, like the CLI
 // (architectuur § CLI en MCP). Every tool is one route of /v1 and one request with
-// SAMEN_TOKEN, so the server can never do more or less than the API: the owner token reaches
-// every tool, a project token only what access.ts lets it, and every refusal is the API's own
-// Dutch line. The tool list is HANDELINGEN below; its input schemas come from the same zod
-// schemas the routes parse with (v1.ts), and mcp.test.ts holds the list against the routes
-// of v1.ts, so a new route is either a tool or named in NIET_ALS_TOOL with a reason.
+// SAMEN_TOKEN; only `opruim` puts several reads together (SAM-142). So the server can never do
+// more or less than the API: the owner token reaches every tool, a project token only what
+// access.ts lets it, and every refusal is the API's own Dutch line. The tool list is
+// HANDELINGEN below; its input schemas come from the same zod schemas the routes parse with
+// (v1.ts), and mcp.test.ts holds the list against the routes of v1.ts, so a new route is
+// either a tool or named in NIET_ALS_TOOL with a reason.
 //
 // Transport: stdio, one JSON-RPC message per line (MCP 2024-11-05 and later). Settings as the
 // CLI: SAMEN_URL, SAMEN_TOKEN, SAMEN_AGENT (default `mcp`, so the log says agent:mcp) from
@@ -17,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { ROUTES } from '../toegang/access.ts';
 import { KlaarMeldenBody, NoteBody, PersonRef } from './bodies.ts';
-import { clientEnv, type ClientEnv } from './clientenv.ts';
+import { clientEnv, stuur, type ClientEnv } from './clientenv.ts';
+import { opruim, Weigering } from './opruim.ts';
 import { Slug } from '../domein/projects.ts';
 import {
   BeurtKeuze,
@@ -479,6 +481,24 @@ export const NIET_ALS_TOOL: Record<string, string> = {
     'beheerimport uit een gecontroleerd Dreamkit ID-profiel via de eigenaar-API of CLI',
 };
 
+/**
+ * Not a route but a reading of several (SAM-142), so it stands beside HANDELINGEN. Over stdio
+ * only, like the passage tools whose threads it lists.
+ */
+const OpruimBody = z.object({ project: Slug.describe('project-slug') }).strict();
+const OPRUIM = {
+  name: 'opruim',
+  title: 'Wat is blijven liggen',
+  description:
+    'Wat er in een project is blijven liggen, in vier groepen: beantwoorde open taken, open taken zonder toegewezene, passagegesprekken met het laatste woord van Jaap of een agent, en passagegesprekken die op hen wachten. Elk punt heeft een id, titel, link, hoe lang het stil is en de tool die het afhandelt. Leest alleen en sluit zelf niets.',
+  annotations: {
+    title: 'Wat is blijven liggen',
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
+};
+
 /** Path parameters: what the route names, and how an agent fills it in. */
 const PARAMS: Record<string, z.ZodType> = {
   slug: Slug.describe('project-slug'),
@@ -535,7 +555,7 @@ const ownerOnly = (h: Handeling) =>
   ![...ROUTES.projecttoken, ...ROUTES.deelnemer, ...ROUTES.beheerder].includes(h.route);
 
 export function tools(audience: Publiek = 'stdio') {
-  return Object.entries(HANDELINGEN)
+  const perRoute = Object.entries(HANDELINGEN)
     .filter(([, h]) => audience === 'stdio' || !h.stdioOnly)
     .filter(([name]) => audience !== 'remote' || name !== 'project_nieuw')
     .map(([name, full]) => {
@@ -560,6 +580,10 @@ export function tools(audience: Publiek = 'stdio') {
         },
       };
     });
+  if (audience !== 'stdio') return perRoute;
+  const { properties = {}, required = [] } = jsonSchema(OpruimBody);
+  const invoer = { type: 'object' as const, properties, required, additionalProperties: false };
+  return [...perRoute, { ...OPRUIM, inputSchema: invoer }];
 }
 
 // ------------------------------------------------------------------------ calling
@@ -602,24 +626,33 @@ export async function callTool(
     if (rest[veld] === undefined) return result(`${veld} ontbreekt`, true);
   if (!h.body && unknown.length) return result(`onbekend veld: ${unknown.join(', ')}`, true);
 
-  const headers: Record<string, string> = env.token ? { authorization: `Bearer ${env.token}` } : {};
-  if (env.agent) headers['x-samen-agent'] = env.agent;
-  if (h.body) headers['content-type'] = 'application/json';
   const qs = search.toString();
-  let res: Response;
+  const { ok, status, data } = await stuur(
+    env,
+    method,
+    `/v1${path}${qs ? `?${qs}` : ''}`,
+    h.body ? rest : undefined,
+    request,
+  );
+  if (!ok) return result(data.error, true);
+  return result(status === 204 ? JSON.stringify({ ok: true }) : JSON.stringify(data, null, 2));
+}
+
+/** The one tool that is not one route: it puts several reads together (opruim.ts). */
+async function callOpruim(
+  env: ClientEnv,
+  args: unknown,
+  request: typeof fetch,
+): Promise<ToolResult> {
+  const invoer = OpruimBody.safeParse(args ?? {});
+  if (!invoer.success) return result('opruim vraagt alleen project: een project-slug', true);
+  const get = (pad: string) => stuur(env, 'GET', pad, undefined, request);
   try {
-    res = await request(new URL(`/v1${path}${qs ? `?${qs}` : ''}`, env.baseUrl), {
-      method,
-      headers,
-      body: h.body ? JSON.stringify(rest) : undefined,
-    });
+    return result(JSON.stringify(await opruim(get, invoer.data.project, 'mcp'), null, 2));
   } catch (err) {
-    return result(`kan ${env.baseUrl} niet bereiken (${(err as Error).message})`, true);
+    if (err instanceof Weigering) return result(err.message, true);
+    throw err;
   }
-  if (res.status === 204) return result(JSON.stringify({ ok: true }));
-  const data = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as any;
-  if (!res.ok) return result(data?.error ?? `HTTP ${res.status}`, true);
-  return result(JSON.stringify(data, null, 2));
 }
 
 // ---------------------------------------------------------------------- JSON-RPC
@@ -633,6 +666,7 @@ const INSTRUCTIONS = `Camp (camp.dreamkit.eu): taken en pagina's die Jaap bij me
 - In de Markdown van een pagina kunnen blokken staan: een omheind codeblok \`\`\`samen:taak met als inhoud het id van een taak uit hetzelfde project (toont de actuele stand), of \`\`\`samen:takenlijst met optioneel regels "status: open" en "persoon: <id>" (de taken onder de pagina). Een ander blok of een taak uit een ander project weigert de API.
 - Taakstatus: open → klaar_gemeld (de toegewezene) → afgerond (een beheerder), of vervallen; heropenen kan met een reactie. Er wordt nooit iets gewist.
 - Een taak ligt bij de toegewezene of bij de maker (veld aan_zet). Antwoordt de toegewezene, dan ligt hij bij de maker en stoppen de herinneringen; een reactie van een agent met beurt vraagt legt hem terug.
+- Verwerkt is dicht: wie een antwoord verwerkt, sluit de taak of het gesprek in dezelfde sessie, of legt hem terug met een vraag. De tool opruim (alleen over stdio; in de CLI samen opruim <project>) toont wat er is blijven liggen.
 - Een weigering is één Nederlandse regel van de API. Met een projecttoken werk je alleen in dat ene project; tools met "Alleen met het eigenaarstoken" weigeren dan.`;
 
 type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };
@@ -675,6 +709,8 @@ export async function handle(
       return ok({ tools: listTools() });
     case 'tools/call': {
       const name = msg.params?.name;
+      if (name === OPRUIM.name && listTools().some((tool) => tool.name === name))
+        return ok(await callOpruim(env, msg.params?.arguments, request));
       const h = typeof name === 'string' ? HANDELINGEN[name] : undefined;
       if (
         !h ||
@@ -731,6 +767,6 @@ if (isMain) {
   const env = clientEnv();
   env.agent ??= 'mcp';
   if (!env.token) console.error('Camp MCP: SAMEN_TOKEN ontbreekt; elke tool krijgt 401');
-  console.error(`Camp MCP: ${env.baseUrl}, ${Object.keys(HANDELINGEN).length} tools`);
+  console.error(`Camp MCP: ${env.baseUrl}, ${tools().length} tools`);
   serveStdio(env);
 }

@@ -7,7 +7,8 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { clientEnv } from './clientenv.ts';
+import { clientEnv, stuur } from './clientenv.ts';
+import { opruim, Weigering, type Punt } from './opruim.ts';
 import { parseProjectTokens, sha256 } from '../toegang/project-tokens.ts';
 
 const USAGE = `gebruik: samen <onderwerp> <actie> [opties] [--json]
@@ -55,6 +56,10 @@ const USAGE = `gebruik: samen <onderwerp> <actie> [opties] [--json]
   samen taak volgen <id> aan|uit            reacties op de taak wel of niet meer horen (uit: tot je
                                             zelf weer reageert of opnieuw vermeld wordt)
   samen pagina reactie <id> <tekst> [--gesprek N] [--concept]   met --gesprek in een passagegesprek
+  samen pagina gesprek <id> <gesprek> opgelost|open|gearchiveerd   status van een passagegesprek
+  samen opruim <project>                    wat er is blijven liggen: beantwoorde taken, taken van
+                                            niemand en open passagegesprekken, elk met het commando
+                                            dat het afhandelt; leest alleen en sluit zelf niets
   samen concepten                           klaargezette reacties die nog niet geplaatst of weg zijn
   samen concept plaats <id> [--tekst T] [--beurt B]   plaatsen als gewone reactie (met T: die tekst)
   samen concept wijzig <id> <tekst> [--beurt B]
@@ -74,6 +79,9 @@ const USAGE = `gebruik: samen <onderwerp> <actie> [opties] [--json]
 
   Beurt (--beurt): vraagt legt de taak bij de ander, meldt is alleen ter informatie en laat de beurt
   liggen waar hij ligt. Bij een concept kan wie het plaatst de keuze nog wijzigen.
+
+  Verwerkt is dicht: wie een antwoord verwerkt, sluit de taak of het gesprek in dezelfde sessie, of
+  legt hem terug met een vraag. Kijk met samen opruim <project> wat er nog ligt.
 
   Kwestie: de sleutel van het repo-item dat een taak of pagina spiegelt (VBM-132), alleen met het
   eigenaarstoken. Een taak zonder eigen kwestie hoort bij die van zijn pagina.
@@ -140,8 +148,8 @@ const { positionals, values } = parseArgs({
 // ------------------------------------------------------------------------- config
 
 const env = clientEnv();
-const { baseUrl, token } = env;
-const agent = values.agent ?? env.agent;
+env.agent = values.agent ?? env.agent;
+const { baseUrl } = env;
 
 // ------------------------------------------------------------------------- client
 
@@ -151,28 +159,15 @@ function usage(message?: string): never {
   process.exit(2);
 }
 
+/** A refusal, or no connection: one line on stderr and exit 1. */
+function weiger(regel: string): never {
+  console.error(regel);
+  process.exit(1);
+}
+
 async function api(method: string, path: string, payload?: unknown): Promise<any> {
-  const headers: Record<string, string> = { authorization: `Bearer ${token}` };
-  if (agent) headers['x-samen-agent'] = agent;
-  if (payload !== undefined) headers['content-type'] = 'application/json';
-  let res: Response;
-  try {
-    res = await fetch(new URL(path, baseUrl), {
-      method,
-      headers,
-      body: payload === undefined ? undefined : JSON.stringify(payload),
-    });
-  } catch (err) {
-    console.error(`kan ${baseUrl} niet bereiken (${(err as Error).message})`);
-    process.exit(1);
-  }
-  if (res.status === 204) return null;
-  const data = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as any;
-  if (!res.ok) {
-    console.error(data?.error ?? `HTTP ${res.status}`);
-    process.exit(1);
-  }
-  return data;
+  const { ok, data } = await stuur(env, method, path, payload);
+  return ok ? data : weiger(data.error);
 }
 
 const enc = encodeURIComponent;
@@ -277,6 +272,15 @@ function conceptLine(k: any): string {
   return `concept ${k.id} · ${waar} · ${k.project}${k.kwestie ? ` · ${k.kwestie}` : ''} · ${k.leeftijd_uren} uur${k.beurt ? ` · ${k.beurt}` : ''} · ${k.auteur}: ${k.tekst}`;
 }
 
+function puntLine(p: Punt): string {
+  const waar = p.gesprek ? `${p.id} gesprek ${p.gesprek}` : p.id;
+  const stil = p.stil_dagen === 1 ? '1 dag stil' : `${p.stil_dagen} dagen stil`;
+  const citaat = p.citaat
+    ? ` · “${p.citaat.length > 60 ? `${p.citaat.slice(0, 59)}…` : p.citaat}”`
+    : '';
+  return `  ${waar}  ${stil}  ${p.titel}${citaat}\n    ${p.url}\n    ${p.commando}`;
+}
+
 function print(data: unknown, human: (d: any) => void): void {
   if (values.json) console.log(JSON.stringify(data, null, 2));
   else human(data);
@@ -286,7 +290,7 @@ const printTask = (d: unknown) => print(d, showTask);
 
 // ----------------------------------------------------------------------- commands
 
-const [given, action, a1, a2] = positionals;
+const [given, action, a1, a2, a3] = positionals;
 // `samen briefing …` is `samen pagina …` with soort briefing (SAM-7).
 const subject = given === 'briefing' ? 'pagina' : given;
 function publiek() {
@@ -337,6 +341,21 @@ function projectToken(naam: string, project: string): never {
 
 async function main(): Promise<void> {
   if (subject === 'projecttoken') projectToken(need(action, 'naam'), need(a1, 'project'));
+  if (subject === 'opruim') {
+    const lijst = await opruim(
+      (pad) => stuur(env, 'GET', pad),
+      need(action, 'project'),
+      'cli',
+    ).catch((err) => (err instanceof Weigering ? weiger(err.message) : Promise.reject(err)));
+    return print(lijst, ({ groepen, let_op }) => {
+      for (const g of groepen) {
+        console.log(`${g.titel}: ${g.punten.length}`);
+        if (g.punten.length) console.log(`  ${g.uitleg}`);
+        for (const p of g.punten) console.log(puntLine(p));
+      }
+      if (let_op) console.log(`Let op: ${let_op}`);
+    });
+  }
   switch (`${subject ?? ''} ${action ?? ''}`.trim()) {
     case 'health': {
       const res = await fetch(new URL('/health', baseUrl));
@@ -765,6 +784,15 @@ async function main(): Promise<void> {
         { tekst, ...(values.concept && { concept: true }) },
       );
       return print(answer, (d) => console.log(values.concept ? conceptLine(d) : 'geplaatst'));
+    }
+
+    case 'pagina gesprek': {
+      const id = enc(need(a1, 'id'));
+      const gesprek = enc(need(a2, 'gesprek'));
+      const g = await api('PATCH', `/v1/paginas/${id}/passages/${gesprek}`, {
+        status: need(a3, 'opgelost, open of gearchiveerd'),
+      });
+      return print(g, () => console.log(`gesprek ${g.id} bij pagina ${a1} · ${g.status}`));
     }
 
     case 'concepten':

@@ -131,8 +131,19 @@ Eén HTTP-API onder `/v1` is de waarheid. De CLI `samen` (dit pakket, `src/api/c
 `src/api/mcp.ts`, stdio, zonder SDK: JSON-RPC per regel, `initialize`, `ping`, `tools/list`, `tools/call` (protocolversies 2024-11-05 t/m 2025-11-25; een onbekende versie krijgt de nieuwste). Instellingen en actor zoals de CLI (`src/api/clientenv.ts`), met `SAMEN_AGENT` standaard `mcp`.
 
 - **Eén tool per route.** `HANDELINGEN` noemt per tool de route (`METHOD /path` zoals `v1.ts` en `access.ts`), en de invoer komt uit dezelfde zod-schema's waarmee de route parseert (`z.toJSONSchema`, padparameters, query en body in één object). Een test legt de tools tegen de routes van `v1.ts`: elke route is een tool of staat in `NIET_ALS_TOOL` met een reden (bijvoorbeeld binaire uploads en downloads), en geen tool zonder route. Een nieuwe route in `v1.ts` laat die test falen tot hij een keuze krijgt. De afzonderlijke back-uproute in `app.ts` valt buiten de owner-API en heeft haar eigen toegangsproef.
+- **Eén tool is geen route: `opruim` (SAM-142).** § Wat is blijven liggen. Hij staat naast `HANDELINGEN` en alleen op stdio, net als de passagetools waarnaar hij verwijst.
 - **De API beslist, de MCP-laag niet.** Een tool is één verzoek met `SAMEN_TOKEN`; de MCP-laag valideert niets behalve dat padparameters er zijn en dat een route zonder body geen onbekende velden krijgt. Met een projecttoken antwoordt de toegangslaag zoals altijd; tools buiten `ROUTES.projecttoken` zeggen "Alleen met het eigenaarstoken" in hun beschrijving (ook getest). Een weigering is een tool-resultaat met `isError` en de ene regel van de API.
 - **Streamable HTTP (SAM-14).** Claude op het web en de telefoon gebruikt `/mcp`. Camp gebruikt de bestaande Dreamkit ID-login en verstrekt Claude een tijdelijke persoonlijke machtiging. De bestaande toegangslaag controleert bij elke toolaanroep de actuele projectrechten. Zie de [connectorinstellingen](../../README.md#claude-op-het-web-en-de-telefoon-sam-14).
+
+### Wat is blijven liggen (SAM-142)
+
+`samen opruim <project>` en de MCP-tool `opruim` tonen wat niemand heeft gesloten. Eén module maakt de lijst voor allebei (`src/api/opruim.ts`), uit bestaande leesroutes: een nieuwe route zou een nieuwe deur in de toegangslaag zijn voor wat de API al vertelt. Hij leest alleen; elk punt noemt het commando, of over MCP de tool, dat het afhandelt.
+
+- **Vier groepen**: open taken waarvan de maker aan zet is (§ Aan zet), open taken zonder toegewezene, open passagegesprekken met het laatste woord van Jaap of een agent, en open passagegesprekken waarin een ander het laatste woord heeft. Klaar gemelde taken staan er niet bij: die krijgt Jaap als melding. Een pagina in concept telt niet mee, want daar weigert de API een antwoord en een statuswijziging.
+- **Stil sinds**: bij een beantwoorde taak `aan_zet_sinds`, bij een taak zonder toegewezene de laatste wijziging of reactie, bij een gesprek de laatste reactie of statuswijziging. Het langst stille punt staat bovenaan.
+- **Een open uitstelverzoek** krijgt een commando dat de gevraagde datum zet, want afronden zou het verzoek laten vervallen.
+- **Wie Jaap is** volgt uit de vlag `eigenaar`, en die leest alleen het eigenaarstoken. Met een projecttoken staat een gesprek waarin hij zelf in de app antwoordde bij de wachtende; de uitvoer zegt dat (`let_op`).
+- **De agentregel** staat in de MCP-uitleg en de CLI-hulp: wie een antwoord verwerkt, sluit de taak of het gesprek in dezelfde sessie, of legt hem terug met een vraag.
 
 ## Mail
 

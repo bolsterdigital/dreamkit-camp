@@ -119,7 +119,7 @@ Typ `@` en kies een naam om iemand te vermelden. Camp zoekt onder mensen met toe
 
 ## MCP-server
 
-Dezelfde handelingen als de API, als tools voor een agent (`src/api/mcp.ts`, stdio). Elke tool is één route onder `/v1` en één verzoek met `SAMEN_TOKEN`, dus hij kan nooit meer of minder dan de API: het eigenaarstoken de gewone eigenaar-API, een projecttoken alleen dat ene project. De volledige herstelkopie vereist een afzonderlijk `SAMEN_BACKUP_TOKEN`. Instellingen zoals de CLI; zonder `SAMEN_AGENT` zegt het log `agent:mcp`.
+Dezelfde handelingen als de API, als tools voor een agent (`src/api/mcp.ts`, stdio). Elke tool is één route onder `/v1` en één verzoek met `SAMEN_TOKEN`; alleen `opruim` leest er een paar achter elkaar. Een tool kan dus nooit meer of minder dan de API: het eigenaarstoken de gewone eigenaar-API, een projecttoken alleen dat ene project. De volledige herstelkopie vereist een afzonderlijk `SAMEN_BACKUP_TOKEN`. Instellingen zoals de CLI; zonder `SAMEN_AGENT` zegt het log `agent:mcp`.
 
 ```sh
 claude mcp add camp -s user -- node --disable-warning=ExperimentalWarning "$PWD/src/api/mcp.ts"

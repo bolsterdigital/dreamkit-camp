@@ -1,7 +1,8 @@
-// SAM-4's klaar-als for mail: the mail at assignment (bundled, not under a concept), the daily
-// reminder over a week with a weekend (at most one mail per person per day), escalation when
-// the series runs out, and what pausing, unsubscribing and digest uit do. The mailer runs
-// against the real app and database with a pinned clock; the transport keeps the mails.
+// The mailer as an outbox (SAM-4): the reminder rhythm over weeks with a weekend and a holiday,
+// at most one message per person per day, escalation when the series runs out, retries, claims
+// and what unsubscribing does. What stands in the message and when it goes is bericht.test.ts.
+// The mailer runs against the real app and database with a pinned clock; the transport keeps
+// the mails.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -62,25 +63,17 @@ test('no reminder goes out on Christmas Day or New Year’s Day (SAM-17)', async
   assert.ok('2027-01-04' in days);
 });
 
-test('one mail at assignment, after a quiet moment, with the links and List-Unsubscribe', async () => {
+test('a mail has the signed links and List-Unsubscribe, and is logged with the person', async () => {
   const w = await world();
-  await task(w, { titel: 'Tekst aanleveren', deadline: '2026-12-09' });
   await w.run();
-  assert.equal(w.mem.sent.length, 0, 'not straight away: more may follow');
-  w.tick(2);
-  await task(w, { titel: 'Beeld kiezen' });
-  w.tick(4);
-  await w.run();
-  assert.equal(w.mem.sent.length, 0, 'the second assignment restarted the quiet period');
-  w.tick(2);
+  await task(w, { titel: 'Tekst aanleveren', deadline: '2026-12-01' });
+  w.tick(5);
   await w.run();
   await w.run();
-  assert.equal(w.mem.sent.length, 1, 'two tasks, one mail, once');
+  assert.equal(w.mem.sent.length, 1);
   const [m] = w.mem.sent;
   assert.equal(m!.to.email, 'deel@example.org');
-  assert.equal(m!.subject, '2 nieuwe taken voor je');
-  assert.match(m!.text, /Tekst aanleveren\nProefproject · deadline woensdag 9 december/);
-  assert.match(m!.text, /Beeld kiezen\nProefproject · geen deadline/);
+  assert.equal(m!.subject, 'Snel nodig: Tekst aanleveren');
   assert.equal(m!.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
   const unsub = /^<(.+)>$/.exec(m!.headers['List-Unsubscribe']!)![1]!;
   assert.ok(unsub.startsWith(`${PUBLIC_URL}/m/afmelden?t=`));
@@ -88,22 +81,8 @@ test('one mail at assignment, after a quiet moment, with the links and List-Unsu
   assert.equal(verifyLink(LINK_SECRET, 'afmelden', token, w.now()), w.deelnemer.id);
   assert.match(m!.text, new RegExp(`Even geen herinneringen: ${PUBLIC_URL}/m/pauzeren\\?t=`));
   assert.ok(m!.text.includes(`${PUBLIC_URL}/mailinstellingen`));
-  // Reassigning to the same person later is a new assignment, and a new mail.
   const sent = (await w.call('GET', `/v1/gebeurtenissen?persoon=${w.deelnemer.id}`)).body;
   assert.ok(sent.some((e: { soort: string }) => e.soort === 'mail.verstuurd'));
-});
-
-test('a task under a concept briefing is mailed when the briefing is published', async () => {
-  const w = await world();
-  const b = (await w.call('POST', '/v1/paginas', { project: 'proef', titel: 'Plan' })).body;
-  await task(w, { titel: 'Onder concept', pagina: b.id });
-  w.tick(10);
-  await w.run();
-  assert.equal(w.mem.sent.length, 0);
-  await w.call('PATCH', `/v1/paginas/${b.id}`, { status: 'gepubliceerd' });
-  await w.run();
-  assert.equal(w.mem.sent.length, 1);
-  assert.equal(w.mem.sent[0]!.subject, 'Nieuwe taak: Onder concept');
 });
 
 test('the series starts when the task becomes visible, not when it was made', async () => {
@@ -123,13 +102,14 @@ test('the series starts when the task becomes visible, not when it was made', as
   assert.deepEqual(since, [w.now().toISOString(), w.now().toISOString()]);
 
   const days = await runUntil(w, '2026-12-18T12:00:00.000Z');
+  // The day it becomes visible, the rhythm from there, and the list on Monday.
+  const lijst = ['2 punten voor je in Camp'];
   assert.deepEqual(days, {
-    // The mail at assignment, and no reminder with it. The news that the page is out goes to
-    // both members in the daily mail (SAM-19): the deelnemer's is his one daily mail.
-    '2026-12-07': ['2 nieuwe taken voor je', 'Nieuws uit Camp', 'Nieuws uit Camp'],
-    '2026-12-09': ['Herinnering: 2 taken'],
-    '2026-12-11': ['Herinnering: 2 taken'],
-    '2026-12-15': ['Herinnering: 2 taken'],
+    '2026-12-07': lijst,
+    '2026-12-09': lijst,
+    '2026-12-11': lijst,
+    '2026-12-14': lijst,
+    '2026-12-15': lijst,
   });
   const escs = (await w.call('GET', '/v1/escalaties')).body;
   assert.equal(escs.length, 2);
@@ -143,26 +123,24 @@ test('a week with a weekend: the rhythm, one mail a day at most, then escalation
   await task(w, { titel: 'Logo leveren', deadline: '2026-12-09' });
   const days = await runUntil(w, '2026-12-24T12:00:00.000Z');
   assert.deepEqual(Object.keys(days), [
-    '2026-11-30', // toewijzing
+    '2026-11-30', // nieuw
     '2026-12-04', // drie werkdagen voor
+    '2026-12-07', // maandag
     '2026-12-09', // deadline
     '2026-12-11',
+    '2026-12-14', // maandag
     '2026-12-15',
     '2026-12-17',
+    '2026-12-21', // maandag
   ]);
   for (const [day, subjects] of Object.entries(days)) {
     assert.ok(isWorkday(day), `${day} is een werkdag`);
-    assert.equal(subjects.length, 1, `${day}: één mail`);
+    assert.deepEqual(subjects, ['2 punten voor je in Camp'], `${day}: één mail`);
   }
-  assert.equal(days['2026-12-04']![0], 'Herinnering: 2 taken');
-  const reminder = w.toDeelnemer().find((m) => m.subject === 'Herinnering: 2 taken')!;
-  assert.match(reminder.text, /deadline woensdag 9 december/);
+  assert.match(w.toDeelnemer()[1]!.text, /deadline woensdag 9 december/);
   assert.match(w.toDeelnemer().at(-1)!.text, /deadline was woensdag 9 december/);
   // The morning, not before: 08:00 Amsterdam is 07:00 UTC in December.
-  const firstReminder = all(
-    w.db,
-    `SELECT aangemaakt FROM mails WHERE soort = 'herinnering' ORDER BY id`,
-  )[0]!;
+  const firstReminder = all(w.db, `SELECT aangemaakt FROM mails WHERE dag = '2026-12-04'`)[0]!;
   assert.equal(firstReminder.aangemaakt, '2026-12-04T07:00:00.000Z');
 
   const esc = (await w.call('GET', '/v1/escalaties')).body;
@@ -175,9 +153,9 @@ test('a week with a weekend: the rhythm, one mail a day at most, then escalation
     (await w.call('GET', `/v1/escalaties?na=${esc[0].id}`)).body.map((e: { id: number }) => e.id),
     [esc[1].id],
   );
-  // And after the escalation it stays quiet.
+  // After the escalation the series stays quiet; on Mondays the list still has them.
   const more = await runUntil(w, '2027-01-08T12:00:00.000Z');
-  assert.deepEqual(more, {});
+  assert.deepEqual(Object.keys(more), ['2026-12-28', '2027-01-04']);
   assert.equal((await w.call('GET', '/v1/escalaties')).body.length, 2);
 });
 
@@ -195,9 +173,8 @@ test('a new deadline starts a new series', async () => {
   await runUntil(w, '2026-12-08T12:00:00.000Z'); // deadline + na1 (vrijdag 4) gehad
   await w.call('PATCH', `/v1/taken/${t.id}`, { deadline: '2026-12-16' });
   const days = await runUntil(w, '2026-12-17T12:00:00.000Z');
-  // 9 December: the news of the new deadline, in the daily mail (SAM-19).
-  assert.deepEqual(days['2026-12-09'], ['Nieuws uit Camp']);
-  assert.deepEqual(Object.keys(days), ['2026-12-09', '2026-12-11', '2026-12-16']);
+  // A changed deadline is no reason for a mail; its series is, and Monday the 14th.
+  assert.deepEqual(Object.keys(days), ['2026-12-11', '2026-12-14', '2026-12-16']);
 });
 
 test('digest uit: no reminder mails, but the series still runs out and escalates', async () => {
@@ -230,13 +207,13 @@ test('an outage of an hour at the mail hour: the reminder still goes that same d
   await everyMinute(w, '2026-12-04T10:00:00.000Z');
   assert.deepEqual(
     w.mem.sent.slice(before).map((m) => m.subject),
-    ['Herinnering: Tekst aanleveren (deadline woensdag 9 december)'],
+    ['Voor je in Camp: Tekst aanleveren'],
     'one reminder, that same morning',
   );
   // Spread out, not hammered: 07:00, 07:01, 07:06, 07:21, 07:51 fail, 08:51 goes.
   const [mail] = all(
     w.db,
-    `SELECT status, pogingen, verstuurd_op, fout FROM mails WHERE soort = 'herinnering'`,
+    `SELECT status, pogingen, verstuurd_op, fout FROM mails WHERE dag = '2026-12-04'`,
   );
   assert.deepEqual(
     { ...mail },
@@ -245,17 +222,18 @@ test('an outage of an hour at the mail hour: the reminder still goes that same d
   assert.deepEqual((await w.call('GET', '/v1/escalaties')).body, []);
 });
 
-test('a mail at assignment that keeps failing is given up after a day, and reaches Jaap', async () => {
+test('a mail about a task with haste that keeps failing is given up after a day, and reaches Jaap', async () => {
   const w = await world();
-  const t = (await task(w, { titel: 'Valt om' })).body;
+  await w.run();
+  const t = (await task(w, { titel: 'Valt om', deadline: '2026-12-01' })).body;
   w.tick(10);
   w.mem.state.fail = true;
   const queued = w.now().getTime();
   await runUntil(w, new Date(queued + 23.5 * 3_600_000).toISOString());
-  const [busy] = all(w.db, 'SELECT status, pogingen FROM mails');
+  const [busy] = all(w.db, "SELECT status, pogingen FROM mails WHERE soort = 'direct'");
   assert.deepEqual({ ...busy }, { status: 'wachtrij', pogingen: 24 }, 'still trying, hourly');
   await runUntil(w, new Date(queued + 25 * 3_600_000).toISOString());
-  const [mail] = all(w.db, 'SELECT id, status, pogingen, fout FROM mails');
+  const [mail] = all(w.db, "SELECT id, status, pogingen, fout FROM mails WHERE soort = 'direct'");
   assert.deepEqual(
     { ...mail, id: 0 },
     { id: 0, status: 'mislukt', pogingen: 25, fout: 'proeffout' },
@@ -264,15 +242,18 @@ test('a mail at assignment that keeps failing is given up after a day, and reach
   assert.ok(log.some((e: { soort: string }) => e.soort === 'mail.mislukt'));
   const [esc] = (await w.call('GET', '/v1/escalaties')).body;
   assert.equal(esc.reden, 'mail_mislukt');
-  assert.equal(esc.titel, 'Camp: de mail bij toewijzen aan Deelnemer kwam niet aan (1 taak)');
+  assert.equal(
+    esc.titel,
+    'Camp: de mail over een taak met haast aan Deelnemer kwam niet aan (1 taak)',
+  );
   assert.equal(esc.url, `${PUBLIC_URL}/t/${t.id}`);
   assert.deepEqual(
     { mail: esc.mail, soort: esc.soort, fout: esc.fout, project: esc.project },
-    { mail: mail!.id, soort: 'toegewezen', fout: 'proeffout', project: 'proef' },
+    { mail: mail!.id, soort: 'direct', fout: 'proeffout', project: 'proef' },
   );
   // Given up is given up: no more tries, no second escalation.
   await runUntil(w, new Date(queued + 30 * 3_600_000).toISOString());
-  assert.equal(all(w.db, 'SELECT pogingen FROM mails')[0]!.pogingen, 25);
+  assert.equal(all(w.db, "SELECT pogingen FROM mails WHERE soort = 'direct'")[0]!.pogingen, 25);
   assert.equal((await w.call('GET', '/v1/escalaties')).body.length, 1);
 });
 
@@ -282,12 +263,12 @@ test('a reminder that fails all day is given up that evening, and reaches Jaap',
   await runUntil(w, '2026-12-04T07:00:00.000Z');
   w.mem.state.fail = true;
   await runUntil(w, '2026-12-04T23:00:00.000Z'); // middernacht in Amsterdam
-  const [mail] = all(w.db, `SELECT status, fout FROM mails WHERE soort = 'herinnering'`);
+  const [mail] = all(w.db, `SELECT status, fout FROM mails WHERE dag = '2026-12-04'`);
   assert.deepEqual({ ...mail }, { status: 'mislukt', fout: 'proeffout' });
   const [esc] = (await w.call('GET', '/v1/escalaties')).body;
   assert.equal(esc.reden, 'mail_mislukt');
   assert.equal(esc.soort, 'herinnering');
-  assert.equal(esc.titel, 'Camp: de herinnering aan Deelnemer kwam niet aan (1 taak)');
+  assert.equal(esc.titel, 'Camp: het bericht aan Deelnemer kwam niet aan (1 taak)');
   assert.ok(esc.tijd < '2026-12-04T23:00:00.000Z', 'on its own day, not the next morning');
 });
 
@@ -326,14 +307,14 @@ test('a queued mail leaves out a task that was closed or handed on since', async
     ids.push((await task(w, { titel, deadline: '2026-12-09' })).body.id);
   w.tick(10);
   w.mem.state.fail = true;
-  await w.run(); // the mail at assignment, queued with all three
+  await w.run(); // the message, queued with all three
   w.mem.state.fail = false;
   await w.call('POST', `/v1/taken/${ids[1]}/afronden`);
   await w.call('PATCH', `/v1/taken/${ids[2]}`, { toegewezen_aan: w.beheerder.id });
   w.tick(1);
   await w.run();
   const [mail] = w.toDeelnemer();
-  assert.equal(mail!.subject, 'Nieuwe taak: Blijft');
+  assert.equal(mail!.subject, 'Voor je in Camp: Blijft');
   assert.doesNotMatch(mail!.text, /Wordt afgerond|Gaat naar een ander/);
 });
 
@@ -345,7 +326,7 @@ test('nobody who unsubscribed gets mail, and the owner can turn it back on', asy
   const p = (await w.call('PATCH', `/v1/personen/${w.deelnemer.id}`, { afgemeld: false })).body;
   assert.equal(p.afgemeld_op, null);
   const days = await runUntil(w, '2026-12-10T18:00:00.000Z');
-  assert.deepEqual(Object.values(days).flat(), ['Nieuwe taak: Niet mailen']);
+  assert.deepEqual(Object.values(days).flat(), ['Voor je in Camp: Niet mailen']);
 });
 
 test("the escalations are the owner's only", async () => {
@@ -518,7 +499,7 @@ test('a failed database commit after POST survives restart and escalates after t
   assert.equal(sends, 1);
   assert.equal(lookups, 2);
   const [esc] = (await w.call('GET', '/v1/escalaties')).body;
-  assert.equal(esc.titel, 'Camp: verzending van de dagmail aan Deelnemer niet bevestigd');
+  assert.equal(esc.titel, 'Camp: verzending van het bericht aan Deelnemer niet bevestigd');
   assert.match(esc.fout, /Controleer het verzendlog van Scaleway TEM/);
   w.tick(5);
   await makeWorker().tick(w.now());

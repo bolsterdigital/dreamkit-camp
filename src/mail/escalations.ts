@@ -190,8 +190,8 @@ export function listEscalations(
             ? `Camp: ${naam} wil geen mail meer${n ? ` en heeft nog ${n} open ${n === 1 ? 'taak' : 'taken'}` : ''}`
             : g.reden === 'mail_mislukt'
               ? g.onzeker
-                ? `Camp: verzending van de dagmail aan ${naam} niet bevestigd`
-                : `Camp: de ${g.soort === 'herinnering' ? 'herinnering' : 'mail bij toewijzen'} aan ${naam} kwam niet aan${n ? ` (${n} ${n === 1 ? 'taak' : 'taken'})` : ''}`
+                ? `Camp: verzending van het bericht aan ${naam} niet bevestigd`
+                : `Camp: ${g.soort === 'herinnering' ? 'het bericht' : g.soort === 'direct' ? 'de mail over een taak met haast' : 'de mail bij toewijzen'} aan ${naam} kwam niet aan${n ? ` (${n} ${n === 1 ? 'taak' : 'taken'})` : ''}`
               : `Camp: ${naam} pauzeerde herinneringen tot ${g.tot}, voorbij de deadline van ${n} ${n === 1 ? 'taak' : 'taken'}`;
     return {
       id: Number(r.id),

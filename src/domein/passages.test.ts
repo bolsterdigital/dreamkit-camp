@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { eventsBetween, weeg } from '../meldingen/meldingen.ts';
+import { eventById, weeg } from '../meldingen/meldingen.ts';
 import { oorspronkelijkeVersies } from './passages.ts';
+import { all } from '../opslag/db.ts';
 import { twoProjects } from '../testing.ts';
 
 const original = 'Samen lezen we de **eerste** versie.';
@@ -72,9 +73,10 @@ test('vermeldingen respecteren project en organisatie en verlenen geen documentt
   ]);
   const gemaakt = await asDeelnemerA('POST', passages, input);
   assert.equal(gemaakt.status, 201);
-  const nieuws = eventsBetween(db, 0, Number.MAX_SAFE_INTEGER).filter(
-    (e) => e.soort === 'passagegesprek.aangemaakt',
-  );
+  const nieuws = all(
+    db,
+    "SELECT id FROM gebeurtenissen WHERE soort = 'passagegesprek.aangemaakt'",
+  ).map((r) => eventById(db, Number(r.id))!);
   assert.equal(nieuws.length, 1);
   assert.equal(weeg(db, nieuws[0]!), null);
   const gelezen = async () =>

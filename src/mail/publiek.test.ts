@@ -5,7 +5,7 @@ import { memoryTransport, MailNotAccepted } from './transport.ts';
 import { twoProjects, PUBLIC_URL, LINK_SECRET } from '../testing.ts';
 import { all } from '../opslag/db.ts';
 
-test('SAM-121 rechecks queued direct mail, inbox and daily mail after audience revocation', async () => {
+test('SAM-121 rechecks a queued message and the inbox after audience revocation', async () => {
   const t = await twoProjects({ gerichtDelen: true });
   const { deelnemerA, deelnemerB } = t.people;
   await t.owner('PUT', `/v1/projecten/a/leden/${deelnemerB.id}`, { rol: 'deelnemer' });
@@ -50,7 +50,7 @@ test('SAM-121 rechecks queued direct mail, inbox and daily mail after audience r
     ),
   );
   refuseB = true;
-  t.at('2026-12-03T10:06:00Z');
+  t.at('2026-12-04T07:00:00Z');
   await mailer.tick(t.now());
   const a = mem.sent.filter(
     (m) => m.to.email === deelnemerA.email && m.text.includes(made.body.titel),
@@ -59,7 +59,6 @@ test('SAM-121 rechecks queued direct mail, inbox and daily mail after audience r
   assert.match(a[0]!.text, /deelde/);
   assert.ok(a[0]!.text.includes(`${PUBLIC_URL}/b/${id}`));
   assert.ok(a[0]!.html.includes(`${PUBLIC_URL}/b/${id}`));
-  assert.ok(a[0]!.subject.includes(made.body.titel));
   assert.equal(
     all(
       t.db,
@@ -83,39 +82,23 @@ test('SAM-121 rechecks queued direct mail, inbox and daily mail after audience r
       (i: { titel: string }) => i.titel === made.body.titel,
     ),
   );
+  refuseB = false;
+  const naar = () => mem.sent.filter((m) => m.to.email === deelnemerB.email);
+  t.at('2026-12-04T07:30:00Z');
+  await mailer.tick(t.now());
+  assert.equal(naar().length, 1, 'their own task, without the page');
   const controlTask = await t.owner('POST', '/v1/taken', {
     project: 'b',
-    titel: 'Zichtbare herinneringsproef',
+    titel: 'Zichtbare taakproef',
     toegewezen_aan: deelnemerB.id,
-    deadline: '2026-12-07',
   });
   assert.equal(controlTask.status, 201);
-  const controlPage = await t.owner('POST', '/v1/paginas', {
-    project: 'b',
-    titel: 'Zichtbare dagmailproef',
-    status: 'gepubliceerd',
-  });
-  assert.equal(controlPage.status, 201);
-  refuseB = false;
-  t.at('2026-12-03T10:30:00Z');
+  t.at('2026-12-07T07:00:00Z');
   await mailer.tick(t.now());
-  t.at('2026-12-04T08:00:00Z');
-  await mailer.tick(t.now());
-  const dayMail = mem.sent.find(
-    (m) => m.to.email === deelnemerB.email && m.text.includes(controlPage.body.titel),
-  );
-  assert.ok(dayMail, 'zichtbaar nieuws is per dagmail afgeleverd');
-  assert.ok(dayMail.html.includes(`/b/${controlPage.body.id}`));
-  t.at('2026-12-07T08:00:00Z');
-  await mailer.tick(t.now());
-  const reminder = mem.sent.find(
-    (m) =>
-      m.to.email === deelnemerB.email &&
-      m.subject.includes('Herinnering') &&
-      m.text.includes(controlTask.body.titel),
-  );
-  assert.ok(reminder, 'zichtbare taak is per herinnering afgeleverd');
-  assert.ok(reminder.html.includes(`/t/${controlTask.body.id}`));
+  const [, bericht] = naar();
+  assert.ok(bericht, 'het bericht van maandag is afgeleverd');
+  assert.ok(bericht.text.includes(controlTask.body.titel));
+  assert.ok(bericht.html.includes(`/t/${controlTask.body.id}`));
   assert.ok(
     !mem.sent
       .filter((m) => m.to.email === deelnemerB.email)

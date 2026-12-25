@@ -22,7 +22,7 @@ test('each Camp message has four complete translations with the same parameters'
 
 test('Camp interpolation preserves the source text and escapes it in HTML', () => {
   const de = kopijVoor('de');
-  assert.equal(de.tekst('newTaskSubject', '<Titel {1}>'), 'Neue Aufgabe: <Titel {1}>');
+  assert.equal(de.tekst('messageSubjectOne', '<Titel {1}>'), 'Für dich in Camp: <Titel {1}>');
   assert.equal(String(de.html('editTitle', '<Titel {1}>')), '&lt;Titel {1}&gt; bearbeiten');
   assert.equal(
     String(de.html('reportedAt', kopijVoor('en').html('editTitle', '<Titel>'))),

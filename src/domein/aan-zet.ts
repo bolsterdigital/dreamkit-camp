@@ -31,7 +31,7 @@ export const beurtVan = (verlegtBeurt: unknown): Beurt =>
 export type AanZet = 'toegewezene' | 'maker' | null;
 
 const TOEGEWEZENE = `'persoon:' || t.toegewezen_aan`;
-const MAKER = `(SELECT m.actor FROM gebeurtenissen m
+export const MAKER = `(SELECT m.actor FROM gebeurtenissen m
   WHERE m.taak_id = t.id AND m.soort = 'taak.aangemaakt' ORDER BY m.id LIMIT 1)`;
 const TERUG = `(SELECT max(h.tijd) FROM gebeurtenissen h WHERE h.taak_id = t.id
   AND h.soort IN ('taak.heropend', 'taak.uitstel_overgenomen', 'taak.uitstel_vervallen'))`;
@@ -67,6 +67,31 @@ export const AAN_ZET_SINDS = `CASE
   WHEN t.status <> 'open' OR t.toegewezen_aan IS NULL THEN NULL
   ELSE coalesce(${UITSTEL}, ${beslissend('r.aangemaakt')},
     max(coalesce(t.toegewezen_op, t.aangemaakt), coalesce(${TERUG}, ''))) END`;
+
+const laatste = (...soorten: string[]) => `(SELECT h.actor FROM gebeurtenissen h
+  WHERE h.taak_id = t.id AND h.soort IN (${soorten.map((s) => `'${s}'`).join(', ')})
+  ORDER BY h.id DESC LIMIT 1)`;
+
+/** SQL: by whom, the actor of what AAN_ZET_SINDS dates. */
+export const AAN_ZET_DOOR = `CASE
+  WHEN t.status = 'klaar_gemeld' THEN ${laatste('taak.klaar_gemeld')}
+  WHEN ${UITSTEL} IS NOT NULL THEN ${laatste('taak.uitstel_gevraagd')}
+  ELSE coalesce(${beslissend('r.auteur')}, ${laatste(
+    'taak.aangemaakt',
+    'taak.toegewezen',
+    'taak.heropend',
+    'taak.uitstel_overgenomen',
+    'taak.uitstel_vervallen',
+  )}) END`;
+
+/**
+ * SQL: the person task `t` lies with, as the start page lists it under "Dit ligt bij jou" and the
+ * mail repeats it (SAM-143). What comes back to the eigenaar as a maker is not here: he has
+ * "Wacht op jou" and his own channel for that.
+ */
+export const LIGT_BIJ = `CASE (${AAN_ZET}) WHEN 'toegewezene' THEN t.toegewezen_aan
+  WHEN 'maker' THEN (SELECT o.id FROM personen o
+    WHERE o.eigenaar = 0 AND 'persoon:' || o.id = ${MAKER}) END`;
 
 export const aanZet = (db: Ctx['db'], id: string) =>
   (get(db, `SELECT ${AAN_ZET} AS aan_zet FROM taken t WHERE t.id = ?`, id)?.aan_zet ??

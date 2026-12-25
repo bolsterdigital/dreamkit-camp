@@ -943,13 +943,14 @@ test('SAM-124 a reaction with a reference: inbox, mail and push follow the recip
   assert.doesNotMatch(await inbox(t.asDeelnemerB), /GEHEIM/);
   const lijst = await t.asDeelnemerB('GET', '/v1/paginas?project=a&activiteit=1');
   assert.doesNotMatch(JSON.stringify(lijst.body), /GEHEIM/);
-  await mailer.tick(new Date(+t.now() + 6 * 60_000));
+  await mailer.tick(new Date('2026-12-04T07:00:00Z'));
   const aan = (email: string) =>
     mem.sent.filter((m) => m.to.email === email).map((m) => m.text + m.html);
-  assert.match(aan(deelnemerA.email).join(), /GEHEIM/);
-  assert.ok(aan(deelnemerB.email).length);
-  assert.doesNotMatch(aan(deelnemerB.email).join(), /GEHEIM/);
-  assert.match(aan(deelnemerB.email).join(), /\(niet-beschikbare verwijzing\)/);
+  // The mail says who mentioned them and where, and quotes nothing.
+  for (const { email } of [deelnemerA, deelnemerB]) {
+    assert.match(aan(email).join(), /Beheerder A vermeldde je bij/);
+    assert.doesNotMatch(aan(email).join(), /GEHEIM|xxx/);
+  }
 });
 
 test('SAM-124 hidden, unknown and a draft give a deelnemer the same placeholder', async () => {

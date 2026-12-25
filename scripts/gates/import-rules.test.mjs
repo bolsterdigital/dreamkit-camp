@@ -60,7 +60,6 @@ export const REGELS = [
         eigenNaam: 'de eigen naam in de kop (PR planning#3)',
         eigenTaal: 'de eigen profieltaal van wie is ingelogd',
         linkPersoon: 'de persoon achter een geverifieerde ondertekende maillink',
-        MAILNIVEAUS: 'constante',
       },
       'src/domein/auteur.ts': {
         EIGENAAR: 'constante',

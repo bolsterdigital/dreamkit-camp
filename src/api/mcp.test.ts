@@ -67,6 +67,7 @@ test('every route of v1.ts is a tool or named with a reason; no tool without a r
 test('each tool has a valid name and schema, and says when only the owner token works', () => {
   for (const t of tools()) {
     assert.match(t.name, /^[a-z_]{1,64}$/);
+    if (t.name === 'opruim') continue; // several routes in one reading: opruim.test.ts
     const h = HANDELINGEN[t.name]!;
     assert.equal(t.inputSchema.type, 'object');
     for (const p of h.route.matchAll(/:([a-z]+)/g))
@@ -207,7 +208,7 @@ test('the protocol: initialize, ping, tools/list, unknown tool and method', asyn
     const listed = await c.call('tools/list');
     assert.deepEqual(
       listed.result.tools.map((t: any) => t.name),
-      Object.keys(HANDELINGEN),
+      [...Object.keys(HANDELINGEN), 'opruim'],
     );
     assert.equal((await c.call('tools/call', { name: 'toString' })).error.code, -32602);
     assert.equal((await c.call('resources/list')).error.code, -32601);

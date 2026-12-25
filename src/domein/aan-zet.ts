@@ -6,13 +6,16 @@
 //   - Otherwise the newest standing comment that moves the turn decides, counted from the
 //     assignment. From the assignee: the maker. From the maker, a beheerder, the eigenaar or an
 //     agent: the assignee. Without one: the assignee. Another member of the project moves nothing.
+//   - An agent speaks for the eigenaar. On a task a person gave to the eigenaar its comment is
+//     therefore the answer of the assignee: the maker (SAM-145).
 //   - Reopening a task and settling a request for more time give it back to the assignee, so only
 //     comments after that count.
 //   - A task someone made for themselves stays with them.
 //
 // Actors are compared as the log and `auteur` have them. An agent is the eigenaar elsewhere
 // (makerOf in meldingen.ts), not here: a task an agent gave to Jaap is with the agent once Jaap
-// has answered.
+// has answered. On such a task any agent asks Jaap something, also another one than the maker:
+// taken as his answer, the question would leave his list for an agent that reads no list.
 
 import { get, run } from '../opslag/db.ts';
 import type { Ctx } from './events.ts';
@@ -35,8 +38,13 @@ const TERUG = `(SELECT max(h.tijd) FROM gebeurtenissen h WHERE h.taak_id = t.id
 const UITSTEL = `(SELECT max(h.tijd) FROM taakuitstel u JOIN gebeurtenissen h ON h.id = u.gebeurtenis_id
   WHERE u.taak_id = t.id)`;
 
-/** One column of the comment that decides, for task `t`. */
-const beslissend = (kolom: 'auteur' | 'aangemaakt') => `(SELECT r.${kolom} FROM reacties r
+/** Whether comment `r` speaks for the assignee: their own, or an agent's for the eigenaar. */
+const NAMENS_TOEGEWEZENE = `(r.auteur = ${TOEGEWEZENE}
+  OR (r.auteur LIKE 'agent:%' AND ${MAKER} LIKE 'persoon:%'
+    AND t.toegewezen_aan IN (SELECT o.id FROM personen o WHERE o.eigenaar = 1)))`;
+
+/** What the comment that decides says, for task `t`; null without one. */
+const beslissend = (wat: string) => `(SELECT ${wat} FROM reacties r
   WHERE r.taak_id = t.id AND r.ingetrokken IS NULL AND r.verlegt_beurt = 1
     AND r.aangemaakt >= coalesce(t.toegewezen_op, '') AND r.aangemaakt > coalesce(${TERUG}, '')
     AND (r.auteur IN (${TOEGEWEZENE}, ${MAKER}, 'eigenaar') OR r.auteur LIKE 'agent:%'
@@ -50,14 +58,14 @@ export const AAN_ZET = `CASE
   WHEN t.status = 'klaar_gemeld' OR ${UITSTEL} IS NOT NULL THEN 'maker'
   WHEN t.status <> 'open' OR t.toegewezen_aan IS NULL THEN NULL
   WHEN ${MAKER} = ${TOEGEWEZENE} THEN 'toegewezene'
-  WHEN ${beslissend('auteur')} = ${TOEGEWEZENE} THEN 'maker'
+  WHEN ${beslissend(NAMENS_TOEGEWEZENE)} THEN 'maker'
   ELSE 'toegewezene' END`;
 
 /** SQL: since when, by the report, request, comment or assignment that made it so. */
 export const AAN_ZET_SINDS = `CASE
   WHEN t.status = 'klaar_gemeld' THEN t.klaar_gemeld_op
   WHEN t.status <> 'open' OR t.toegewezen_aan IS NULL THEN NULL
-  ELSE coalesce(${UITSTEL}, ${beslissend('aangemaakt')},
+  ELSE coalesce(${UITSTEL}, ${beslissend('r.aangemaakt')},
     max(coalesce(t.toegewezen_op, t.aangemaakt), coalesce(${TERUG}, ''))) END`;
 
 export const aanZet = (db: Ctx['db'], id: string) =>

@@ -176,6 +176,70 @@ test('a task for oneself stays; one an agent gave to Jaap is with the agent once
   assert.equal(await t.zet(id), 'toegewezene');
 });
 
+test('an agent answers for the eigenaar: a question someone gave him goes back to them', async () => {
+  const t = await world();
+  const r = await t.asDeelnemerA('POST', '/v1/projecten/a/vraag', { titel: 'Mag dit weg?' });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const { id } = r.body;
+  assert.equal(await t.zet(id), 'toegewezene', 'asked');
+
+  await t.zeg(t.agent, id, 'Ik zoek het uit.', 'meldt');
+  assert.equal(await t.zet(id), 'toegewezene', 'a report moves nothing');
+  for (const [wie, door] of [
+    ['an agent', t.agent],
+    ['an agent with a project token', t.asAgentA],
+    ['the eigenaar himself', t.jaap.as],
+  ] as const) {
+    await t.zeg(door, id, 'Ja. Welke map bedoel je?', 'vraagt');
+    assert.equal(await t.zet(id), 'maker', wie);
+    const sinds = t.now().toISOString();
+    assert.equal((await t.stand(id)).aan_zet_sinds, sinds, wie);
+    await t.zeg(t.agent, id, 'Genoteerd.', 'meldt');
+    await t.zeg(t.collega.as, id, 'Mooi.');
+    assert.equal(await t.zet(id), 'maker', wie);
+    assert.equal((await t.stand(id)).aan_zet_sinds, sinds, 'since the comment that decides');
+    await t.zeg(t.asDeelnemerA, id, 'De oude map.');
+    assert.equal(await t.zet(id), 'toegewezene', 'the maker again');
+    assert.equal((await t.stand(id)).aan_zet_sinds, t.now().toISOString());
+  }
+
+  // Withdrawn, the answer no longer counts.
+  const { reacties } = await t.zeg(t.agent, id, 'Toch niet.', 'vraagt');
+  assert.equal(await t.zet(id), 'maker');
+  const pad = `/v1/taken/${id}/reacties/${reacties.at(-1).id}/intrekken`;
+  assert.equal((await t.agent('POST', pad)).status, 200);
+  assert.equal(await t.zet(id), 'toegewezene', 'withdrawn');
+
+  // Only for the eigenaar: with another assignee an agent asks, whoever made the task.
+  await t.asBeheerderA('PATCH', `/v1/taken/${id}`, { toegewezen_aan: t.collega.id });
+  await t.zeg(t.collega.as, id, 'Klopt.');
+  await t.zeg(t.agent, id, 'Zeker?', 'vraagt');
+  assert.equal(await t.zet(id), 'toegewezene', 'a colleague');
+});
+
+test('a task an agent gave to the eigenaar stays with him when any agent asks', async () => {
+  const t = await world();
+  const id = (
+    await t.agent('POST', '/v1/taken', {
+      project: 'a',
+      titel: 'Akkoord op de opzet',
+      vraag: 'Ben je akkoord?',
+      toegewezen_aan: t.jaap.id,
+    })
+  ).body.id;
+  for (const [wie, door] of [
+    ['its maker', t.agent],
+    ['another agent', t.asAgentA],
+  ] as const) {
+    await t.zeg(door, id, 'En dit dan?', 'vraagt');
+    assert.equal(await t.zet(id), 'toegewezene', wie);
+    await t.zeg(t.jaap.as, id, 'Akkoord.');
+    assert.equal(await t.zet(id), 'maker', wie);
+    await t.zeg(door, id, 'En de tweede?', 'vraagt');
+    assert.equal(await t.zet(id), 'toegewezene', wie + ', after his answer');
+  }
+});
+
 test('coming back starts a new reminder series, an answer or a report does not', async () => {
   const t = await world();
   const id = t.ids.taakA;
@@ -187,6 +251,33 @@ test('coming back starts a new reminder series, an answer or a report does not',
   assert.equal(reeks(), begin);
   await t.zeg(t.asBeheerderA, id, 'Mag het korter?');
   assert.equal(reeks(), t.now().toISOString());
+});
+
+test('after an answer of an agent the next comment of the maker starts a new series', async () => {
+  const t = await world();
+  const gemaakt = await t.asBeheerderA('POST', '/v1/taken', {
+    project: 'a',
+    titel: 'Kies een datum',
+    toegewezen_aan: t.jaap.id,
+    deadline: '2026-12-10',
+  });
+  assert.equal(gemaakt.status, 201, JSON.stringify(gemaakt.body));
+  const { id } = gemaakt.body;
+  const reeks = () => get(t.db, 'SELECT reeks_sinds FROM taken WHERE id = ?', id)!.reeks_sinds;
+  const begin = reeks();
+  assert.ok(begin);
+  await t.zeg(t.agent, id, 'De tiende, goed?', 'vraagt');
+  assert.equal(await t.zet(id), 'maker');
+  assert.equal(reeks(), begin, 'an answer starts none');
+  for (const tekst of ['Liever de elfde.', 'Of de twaalfde.']) {
+    await t.zeg(t.agent, id, 'Kan dat?', 'vraagt');
+    await t.zeg(t.asBeheerderA, id, tekst);
+    assert.equal(await t.zet(id), 'toegewezene');
+    assert.equal(reeks(), t.now().toISOString(), tekst);
+  }
+  const terug = reeks();
+  await t.zeg(t.asBeheerderA, id, 'Nog iets.');
+  assert.equal(reeks(), terug, 'it was with him already');
 });
 
 test('the question of one line: an agent has to give it, a person may', async () => {

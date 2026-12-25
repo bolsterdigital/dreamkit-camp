@@ -373,7 +373,7 @@ export const HANDELINGEN: Record<string, Handeling> = {
     route: 'POST /taken/:id/reacties',
     titel: 'Reageren op een taak',
     uitleg:
-      'Een reactie bij een taak plaatsen. Zeg met beurt of je iets vraagt (de toegewezene is daarna aan zet) of alleen iets meldt (de beurt blijft waar hij ligt). Geef vermeldingen mee als persoons-id’s uit taak_vermeldingen: die mensen krijgen een melding.',
+      'Een reactie bij een taak plaatsen. Zeg met beurt of je iets vraagt (de ander is daarna aan zet: de toegewezene, of de maker als die een deelnemer is die de taak aan Jaap gaf) of alleen iets meldt (de beurt blijft waar hij ligt). Geef vermeldingen mee als persoons-id’s uit taak_vermeldingen: die mensen krijgen een melding.',
     verplicht: ['beurt'],
     body: TaskCommentBody.extend(metBeurt),
     eigenaar: { uitleg: ` ${CONCEPT}`, body: OwnerTaskCommentBody.extend(metBeurt) },
@@ -665,7 +665,7 @@ const INSTRUCTIONS = `Camp (camp.dreamkit.eu): taken en pagina's die Jaap bij me
 - Een pagina is een leesstuk voor het hele project, van een soort: briefing, notitie, plan of idee. Taken kunnen eronder hangen (veld pagina bij een taak).
 - In de Markdown van een pagina kunnen blokken staan: een omheind codeblok \`\`\`samen:taak met als inhoud het id van een taak uit hetzelfde project (toont de actuele stand), of \`\`\`samen:takenlijst met optioneel regels "status: open" en "persoon: <id>" (de taken onder de pagina). Een ander blok of een taak uit een ander project weigert de API.
 - Taakstatus: open → klaar_gemeld (de toegewezene) → afgerond (een beheerder), of vervallen; heropenen kan met een reactie. Er wordt nooit iets gewist.
-- Een taak ligt bij de toegewezene of bij de maker (veld aan_zet). Antwoordt de toegewezene, dan ligt hij bij de maker en stoppen de herinneringen; een reactie van een agent met beurt vraagt legt hem terug.
+- Een taak ligt bij de toegewezene of bij de maker (veld aan_zet). Antwoordt de toegewezene, dan ligt hij bij de maker en stoppen de herinneringen; een reactie van een agent met beurt vraagt legt hem terug. Gaf een deelnemer de taak aan Jaap, dan antwoordt een agent met beurt vraagt namens Jaap en ligt de taak daarna bij die deelnemer; wil je Jaap zelf iets vragen, gebruik dan een eigen taak.
 - Verwerkt is dicht: wie een antwoord verwerkt, sluit de taak of het gesprek in dezelfde sessie, of legt hem terug met een vraag. De tool opruim (alleen over stdio; in de CLI samen opruim <project>) toont wat er is blijven liggen.
 - Een weigering is één Nederlandse regel van de API. Met een projecttoken werk je alleen in dat ene project; tools met "Alleen met het eigenaarstoken" weigeren dan.`;
 

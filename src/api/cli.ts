@@ -78,7 +78,9 @@ const USAGE = `gebruik: samen <onderwerp> <actie> [opties] [--json]
   op zijn lijst. Een agent die een taak aan iemand toewijst, geeft hem altijd mee.
 
   Beurt (--beurt): vraagt legt de taak bij de ander, meldt is alleen ter informatie en laat de beurt
-  liggen waar hij ligt. Bij een concept kan wie het plaatst de keuze nog wijzigen.
+  liggen waar hij ligt. De ander is de toegewezene. Gaf een deelnemer de taak aan Jaap, dan antwoordt
+  een agent namens Jaap en is de ander die deelnemer. Bij een concept kan wie het plaatst de keuze
+  nog wijzigen.
 
   Verwerkt is dicht: wie een antwoord verwerkt, sluit de taak of het gesprek in dezelfde sessie, of
   legt hem terug met een vraag. Kijk met samen opruim <project> wat er nog ligt.

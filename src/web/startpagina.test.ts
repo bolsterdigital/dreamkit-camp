@@ -70,6 +70,30 @@ test('an answer moves the task to Beantwoord, a question brings it back', async 
   assert.equal(deel(page, 'beantwoord'), '');
 });
 
+test('a question to the eigenaar is back with who asked it once an agent answers', async () => {
+  const t = await world();
+  await t.owner('PATCH', `/v1/personen/${t.people.beheerderA.id}`, { eigenaar: true });
+  t.tick();
+  const vraag = await t.asDeelnemerA('POST', '/v1/projecten/a/vraag', { titel: 'Mag dit weg?' });
+  assert.equal(vraag.status, 201);
+  const zeg = async (tekst: string, beurt: string) => {
+    t.tick();
+    const pad = `/v1/taken/${vraag.body.id}/reacties`;
+    const r = await t.owner('POST', pad, { tekst, beurt }, { 'x-samen-agent': 'claude' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+  };
+  const bij = async (wie: typeof t.deelnemerA, id = 'bij-jou') =>
+    titels(deel((await wie.get('/')).text, id)).includes('Mag dit weg?');
+
+  await zeg('Ik zoek het uit.', 'meldt');
+  assert.equal(await bij(t.deelnemerA), false);
+  assert.equal(await bij(t.beheerderA), true);
+  await zeg('Ja. Welke map bedoel je?', 'vraagt');
+  assert.equal(await bij(t.deelnemerA), true);
+  assert.equal(await bij(t.beheerderA), false);
+  assert.equal(await bij(t.beheerderA, 'beantwoord'), true);
+});
+
 test('the tick leaves the task with the assignee', async () => {
   const t = await world();
   const id = t.ids.taakA;

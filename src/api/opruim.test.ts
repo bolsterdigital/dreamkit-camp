@@ -148,6 +148,27 @@ test('the four groups, each point with its link, its silence and its command', a
   assert.deepEqual(inConcept.gesprekken_wachten, []);
 });
 
+test('a question to the eigenaar that an agent answered is an answered task (SAM-145)', async () => {
+  const t = await world();
+  const vraag = await t.ok(
+    t.asDeelnemerA('POST', '/v1/projecten/a/vraag', { titel: 'Mag dit weg?' }),
+  );
+  const antwoord = (tekst: string, beurt: string) =>
+    t.ok(t.owner('POST', `/v1/taken/${vraag.id}/reacties`, { tekst, beurt }, AGENT));
+  await antwoord('Ik zoek het uit.', 'meldt');
+  assert.deepEqual(ids(await t.lijst()), LEEG);
+  t.at('2026-12-06T09:00:00.000Z');
+  await antwoord('Ja, dat mag.', 'vraagt');
+  t.at('2026-12-08T09:00:00.000Z');
+  for (const token of [TOKEN, PROJECT_TOKEN]) {
+    const l = await t.lijst(token);
+    assert.deepEqual(ids(l), { ...LEEG, taken_beantwoord: [vraag.id] });
+    const [punt] = l.groepen[0]!.punten;
+    assert.equal(punt!.stil_sinds, '2026-12-06T09:00:00.000Z');
+    assert.equal(punt!.commando, `samen taak afronden ${vraag.id}`);
+  }
+});
+
 test('a project token reads its own project, and says what it cannot see', async () => {
   const t = await world();
   const pagina = t.ids.gepubliceerdA;

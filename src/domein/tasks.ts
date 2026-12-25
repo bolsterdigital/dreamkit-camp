@@ -231,9 +231,9 @@ export type NewTask = {
 export const ASSIGNMENT_WARNINGS = {
   afgemeld: 'Deze persoon heeft zich afgemeld. Er gaat geen mail.',
   pauze:
-    'Deze persoon krijgt de mail bij toewijzen. De herinneringen staan op pauze tot en met de deadline of langer.',
+    'Deze persoon krijgt wel een mail over deze nieuwe taak. De herinneringen staan op pauze tot en met de deadline of langer.',
   pauze_concept:
-    'Deze persoon krijgt de mail bij toewijzen pas zodra je de briefing publiceert. De herinneringen staan op pauze tot en met de deadline of langer.',
+    'Deze persoon krijgt pas mail over de taak zodra je de briefing publiceert. De herinneringen staan op pauze tot en met de deadline of langer.',
 };
 
 function assignmentNotice(
@@ -640,7 +640,7 @@ export function vraagUitstel(ctx: Ctx, id: string, deadline: string, tekst: stri
     throw invalid('kies een datum na de huidige deadline', 'deadline');
   const event = logEvent(ctx, 'taak.uitstel_gevraagd', taskRefs(row), { deadline, tekst });
   run(ctx.db, 'INSERT INTO taakuitstel VALUES (?, ?, ?, ?)', id, event, deadline, tekst);
-  // A queued digest can still be useful for other tasks or news. Remove this reminder
+  // A queued message can still be useful for other tasks or news. Remove this reminder
   // before a transport retry, so it cannot count as a sent reminder for this task.
   run(
     ctx.db,

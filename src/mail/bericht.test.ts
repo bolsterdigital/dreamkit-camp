@@ -496,3 +496,26 @@ test('once answered no reminder and no escalation; a new question starts the ser
   assert.ok((await over('2027-02-20T09:00:00')) >= 3);
   assert.equal(await escalaties(), 1, 'the new series ran out');
 });
+
+test('what waited for a pause, or was asked longer ago, comes at eight and not at once', async () => {
+  const t = await world();
+  await t.rustig();
+  const persoon = `/v1/personen/${t.people.deelnemerA.id}`;
+  t.at(op(7, '10:00'));
+  const id = await t.taak({ deadline: '2026-12-08' });
+  assert.equal((await t.tick(op(7, '10:05'))).length, 1);
+  await t.reageer(t.asDeelnemerA, id, { tekst: 'Zie de map.' });
+  await t.owner('PATCH', persoon, { snooze_tot: '2026-12-08' });
+  t.at(op(8, '20:00'));
+  await t.reageer(t.owner, id, { tekst: 'Welke map?' });
+  assert.deepEqual(await t.tick(op(8, '23:30')), [], 'the pause is over, at half past midnight');
+  assert.equal((await t.tick(acht(9))).length, 1);
+
+  await t.niveau('dagmail');
+  t.at(op(9, '10:00'));
+  await t.taak({ titel: 'Oude vraag', deadline: '2026-12-10' });
+  await t.niveau('alles');
+  assert.deepEqual(await t.tick(op(10, '10:01')).then((m) => m.map((x) => x.subject)), [
+    '2 punten voor je in Camp',
+  ]);
+});

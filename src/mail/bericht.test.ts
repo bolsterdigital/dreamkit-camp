@@ -54,7 +54,16 @@ async function world() {
   const rustig = async () => {
     for (const dag of ['04', '07']) assert.deepEqual(await tick(`2026-12-${dag}T07:00:00`), []);
   };
-  return { ...t, mem, at, tick, taak, reageer, niveau, rustig };
+  /** What goes to someone with the mailer running every minute, as [time, subject]. */
+  const elkeMinuut = async (van: string, tot: string) => {
+    const uit: [string, string][] = [];
+    for (let nu = Date.parse(`${van}Z`); nu <= Date.parse(`${tot}Z`); nu += 60_000) {
+      const tijd = new Date(nu).toISOString().slice(0, 19);
+      for (const m of await tick(tijd)) uit.push([tijd, m.subject]);
+    }
+    return uit;
+  };
+  return { ...t, mem, at, tick, taak, reageer, niveau, rustig, elkeMinuut };
 }
 
 /** 08.00 in Amsterdam on a day of December 2026. */
@@ -162,6 +171,75 @@ test('a mention or a page shared with someone has its own line; a hidden one has
   await t.asBeheerderA('POST', `${pagina}/reacties`, { tekst: 'Nog iets', vermeldingen: [wie] });
   await t.owner('PATCH', pagina, { status: 'concept' });
   assert.deepEqual(await t.tick(acht(11)), []);
+});
+
+test('a mention under a task that was told before is a reason, and stands with that task', async () => {
+  for (const vanJaap of [false, true]) {
+    const t = await world();
+    const wie = t.people.deelnemerA.id;
+    const id = await t.taak({ titel: 'Ligt er al' });
+    for (const dag of [4, 7]) assert.equal((await t.tick(acht(dag))).length, 1);
+    t.at(op(7, '10:00'));
+    let auteur = t.owner;
+    if (!vanJaap) {
+      const collega = { naam: 'Collega', email: 'collega@example.org' };
+      const { body } = await t.owner('POST', '/v1/personen', collega);
+      await t.owner('PUT', `/v1/projecten/a/leden/${body.id}`, {});
+      const { session } = await t.login({
+        sub: 'sub-collega',
+        email: collega.email,
+        email_verified: true,
+      });
+      auteur = t.as({ cookie: session! });
+    }
+    await t.reageer(auteur, id, {
+      tekst: 'Wat vind jij?',
+      vermeldingen: [wie],
+      ...(vanJaap && { beurt: 'meldt' }),
+    });
+    const [mail, ...rest] = await t.tick(acht(8));
+    assert.equal(rest.length, 0);
+    assert.equal(mail!.subject, 'Voor je in Camp: Ligt er al');
+    const door = vanJaap ? 'Jaap' : 'Collega';
+    assert.ok(
+      mail!.text.includes(`Ligt er al\n${door} vermeldde je · Project A · geen deadline\n`),
+    );
+    assert.equal(mail!.text.split(`/t/${id}`).length, 2, 'the task stands there once');
+    assert.deepEqual(await t.tick(acht(9)), [], 'told once');
+  }
+});
+
+test('other news that the mailer before SAM-143 held back is no reason and no mention', async () => {
+  const t = await world();
+  await t.rustig();
+  const wie = t.people.deelnemerA.id;
+  t.at(op(7, '10:00'));
+  const { body } = await t.owner('POST', '/v1/paginas', {
+    project: 'a',
+    titel: 'Nieuwe pagina',
+    status: 'gepubliceerd',
+  });
+  const nieuws = get(
+    t.db,
+    'SELECT max(id) AS id FROM gebeurtenissen WHERE pagina_id = ?',
+    body.id,
+  )!;
+  const mail = run(
+    t.db,
+    `INSERT INTO mails (persoon_id, soort, dag, onderwerp, status, fout, aangemaakt)
+     VALUES (?, 'direct', '2026-12-07', '', 'overgeslagen', 'naar dagmail', ?)`,
+    wie,
+    '2026-12-07T10:00:00.000Z',
+  ).lastInsertRowid;
+  run(
+    t.db,
+    'INSERT INTO mail_gebeurtenissen (mail_id, gebeurtenis_id, uitgesteld) VALUES (?, ?, 1)',
+    mail,
+    nieuws.id as number,
+  );
+  assert.deepEqual(await t.tick(acht(8)), []);
+  await t.taak();
+  assert.doesNotMatch((await t.tick(acht(9)))[0]!.text, /vermeldde je/);
 });
 
 test('the first working day of the week brings the list again, also after a holiday', async () => {
@@ -379,9 +457,37 @@ test('three hasty mails a day; the fourth waits for the message', async () => {
     await t.taak({ titel: `Taak ${uur}`, deadline: '2026-12-08' });
     assert.equal((await t.tick(op(7, `${tijd}:05`))).length, uur < 11 ? 1 : 0);
   }
+  // Midnight, 23.00 UTC, starts a new day but not a new chance for the fourth.
+  assert.deepEqual(await t.elkeMinuut(op(7, '22:55'), op(7, '23:10')), []);
+  // What is asked on the new day itself still goes at once, without the fourth.
+  t.at(op(8, '05:00'));
+  await t.taak({ titel: 'Vandaag gevraagd', deadline: '2026-12-08' });
+  const [vroeg] = await t.tick(op(8, '05:05'));
+  assert.equal(vroeg!.subject, 'Snel nodig: Vandaag gevraagd');
   const mails = await t.tick(acht(8));
   assert.equal(mails.length, 1);
-  assert.equal(mails[0]!.subject, '4 punten voor je in Camp');
+  assert.equal(mails[0]!.subject, '5 punten voor je in Camp');
+});
+
+test('five quiet minutes count from publishing, so two pages in a row make one mail', async () => {
+  const t = await world();
+  await t.rustig();
+  t.at(op(7, '10:00'));
+  const { body: tweede } = await t.owner('POST', '/v1/paginas', { project: 'a', titel: 'Tweede' });
+  for (const pagina of [t.ids.conceptA, tweede.id])
+    await t.taak({ titel: `Onder ${pagina}`, pagina, deadline: '2026-12-08' });
+  for (const [tijd, pagina] of [
+    ['12:00', t.ids.conceptA],
+    ['12:03', tweede.id],
+  ]) {
+    t.at(op(7, tijd!));
+    const r = await t.owner('PATCH', `/v1/paginas/${pagina}`, { status: 'gepubliceerd' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await t.tick(op(7, tijd!)), []);
+  }
+  assert.deepEqual(await t.elkeMinuut(op(7, '12:04'), op(7, '12:20')), [
+    [op(7, '12:08'), '2 punten die snel nodig zijn'],
+  ]);
 });
 
 test('a hasty task that the message of eight o’clock tells gets no mail of its own', async () => {

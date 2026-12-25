@@ -16,6 +16,8 @@ export type MailTask = {
   vraag: string | null;
   /** For a task back with its maker: what the assignee did. */
   terug: string | null;
+  /** Who mentioned the recipient under this task since the last message. */
+  vermeldDoor: string | null;
   project: string;
   deadline: string | null;
   url: string;
@@ -116,7 +118,11 @@ const link = (url: string, words: string, about?: string) =>
 function taskBlock(task: MailTask, today: string, taal: Taal): BodyContent {
   const { tekst } = kopijVoor(taal);
   const kop = task.vraag ?? task.titel;
-  const over = [...(task.vraag ? [task.titel] : []), ...(task.terug ? [task.terug] : [])];
+  const over = [
+    ...(task.vraag ? [task.titel] : []),
+    ...(task.terug ? [task.terug] : []),
+    ...(task.vermeldDoor ? [tekst('mentionedYou', task.vermeldDoor)] : []),
+  ];
   const wanneer = deadlinePhrase(task.deadline, today, taal);
   const haast = task.deadline !== null && task.deadline <= nextDay(today);
   const words = tekst(task.vraag ? 'giveAnswer' : 'openInCamp');

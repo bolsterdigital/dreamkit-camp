@@ -102,17 +102,24 @@ export const aandachtTussen = (db: Db, persoon: number, na: number, tot: number)
     persoon,
   ) as Gebeurtenis[];
 
-export type Aandacht = { taak: string | null; pagina: string | null; tekst: string; url: string };
+export type Aandacht = {
+  taak: string | null;
+  pagina: string | null;
+  /** Who mentioned or shared, as this person reads the name. */
+  door: string;
+  tekst: string;
+  url: string;
+};
 
 /**
  * Of these events the mentions and shares that reach this person now, one line per task or page.
- * What goes to the eigenaar's own channel is not repeated, and neither is a task in `taken`.
+ * What goes to the eigenaar's own channel is not repeated. Other news may be among them: the
+ * mailer before SAM-143 held back every kind, and none of that is a reason or a line.
  */
 export function aandacht(
   db: Db,
   persoon: number,
   events: Gebeurtenis[],
-  taken: ReadonlySet<string>,
   publicUrl: string,
   taal: Taal,
 ): Aandacht[] {
@@ -120,24 +127,27 @@ export function aandacht(
   const owner = ownerId(db);
   const regels = new Map<string, Aandacht>();
   for (const e of events) {
-    if (e.taak_id !== null && taken.has(e.taak_id)) continue;
     const w = weeg(db, e, owner);
     if (!w?.ontvangers.some((o) => o.persoon === persoon && o.kanaal === 'inbox')) continue;
     const { reactie } = JSON.parse(e.gegevens) as { reactie?: number };
-    if (w.soort === 'reactie' && (reactie === undefined || !mentions(db, reactie, persoon)))
-      continue;
+    const vermeld =
+      w.soort === 'pagina_vermelding' ||
+      (w.soort === 'reactie' && reactie !== undefined && mentions(db, reactie, persoon));
+    if (!vermeld && w.soort !== 'pagina_gedeeld') continue;
     const doel =
       e.taak_id !== null
         ? get(db, 'SELECT titel FROM taken WHERE id = ?', e.taak_id)
         : get(db, 'SELECT titel FROM paginas WHERE id = ?', e.pagina_id);
     if (!doel) continue;
+    const door = actorName(db, e.actor, e.project_id, taal);
     const pad = e.taak_id !== null ? `/t/${e.taak_id}` : `/b/${e.pagina_id}`;
     regels.set(pad, {
       taak: e.taak_id,
       pagina: e.taak_id === null ? e.pagina_id : null,
+      door,
       tekst: tekst(
-        w.soort === 'pagina_gedeeld' ? 'newsShared' : 'newsMention',
-        actorName(db, e.actor, e.project_id, taal),
+        vermeld ? 'newsMention' : 'newsShared',
+        door,
         tekst('quotedTitle', String(doel.titel)),
       ),
       url: publicUrl + pad,

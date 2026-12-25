@@ -105,7 +105,12 @@ export function createMailer(opts: MailerOptions) {
 
   const ctxAt = (now: Date): Ctx => ({ db, now: now.toISOString(), actor: ACTOR });
   /** A row of `ligtBij` as this person may read it, like every other text (SAM-124). */
-  const mailTasks = (rows: Row[], persoon: number, taal: Taal): MailTask[] => {
+  const mailTasks = (
+    rows: Row[],
+    persoon: number,
+    taal: Taal,
+    vermeld: ReadonlyMap<string | null, string> = new Map(),
+  ): MailTask[] => {
     const { tekst } = kopijVoor(taal);
     const zicht = zichtVan(db, publicUrl, persoon);
     const onbekend = tekst('referenceUnavailable');
@@ -123,6 +128,7 @@ export function createMailer(opts: MailerOptions) {
                   : 'answerFrom',
               String(r.toegewezene),
             ),
+      vermeldDoor: vermeld.get(String(r.id)) ?? null,
       project: String(r.project),
       deadline: r.deadline as string | null,
       url: `${publicUrl}/t/${r.id}`,
@@ -308,9 +314,8 @@ export function createMailer(opts: MailerOptions) {
         };
         let items = (tasks.get(id) ?? []).map((row) => ({ row, stap: stapVan(row) }));
         if (quiet) items = items.filter(({ stap }) => !['terug', 'week', 'ligt'].includes(stap));
-        const listed = new Set(items.map(({ row }) => String(row.id)));
         const events = takeEvents(person, today, tot);
-        const asks = aandacht(db, id, events, listed, publicUrl, profieltaal(person)).length > 0;
+        const asks = aandacht(db, id, events, publicUrl, profieltaal(person)).length > 0;
         if (!asks && !items.some(({ stap }) => stap !== 'ligt')) return;
         // With reminders off the series still counts its steps, so it runs out and escalates.
         const goes = person.digest === 1 || items.some(({ stap }) => stap === 'toegewezen');
@@ -328,6 +333,18 @@ export function createMailer(opts: MailerOptions) {
 
   // ------------------------------------------------------------------- 2. met haast
 
+  /** Whether this person has had all the hasty mails of that day. */
+  const isFull = (persoon: number, dag: string) =>
+    Number(
+      get(
+        db,
+        `SELECT count(*) AS n FROM mails
+         WHERE persoon_id = ? AND dag = ? AND soort = 'direct' AND status <> 'overgeslagen'`,
+        persoon,
+        dag,
+      )!.n,
+    ) >= DIRECT_PER_DAY;
+
   const queueUrgent = (now: Date) => {
     const today = localDay(now, timeZone);
     const owner = ownerId(db);
@@ -339,20 +356,16 @@ export function createMailer(opts: MailerOptions) {
       if (now.getTime() - asked.getTime() > GIVE_UP_HOURS * 3_600_000) return [];
       // What waited for the end of a pause waits for the message too.
       const waited = String(row.snooze_tot ?? '') >= localDay(asked, timeZone);
-      return stap === 'toegewezen' || (row.digest === 1 && !waited) ? [{ row, stap }] : [];
+      if (stap !== 'toegewezen' && (row.digest !== 1 || waited)) return [];
+      // Too much for the day it was asked waits for the message; midnight does not free it.
+      if (isFull(Number(row.persoon), localDay(asked, timeZone))) return [];
+      return [{ row, stap, asked: asked.getTime() }];
     });
     for (const [persoon, tasks] of groupBy(rows, ({ row }) => Number(row.persoon))) {
-      const newest = Math.max(...tasks.map(({ row }) => Date.parse(String(row.sinds))));
+      const newest = Math.max(...tasks.map(({ asked }) => asked));
       if (now.getTime() - newest < quietMs) continue;
       tx(db, () => {
-        const used = get(
-          db,
-          `SELECT count(*) AS n FROM mails
-           WHERE persoon_id = ? AND dag = ? AND soort = 'direct' AND status <> 'overgeslagen'`,
-          persoon,
-          today,
-        )!;
-        if (Number(used.n) < DIRECT_PER_DAY) queue(ctxAt(now), persoon, 'direct', today, tasks);
+        if (!isFull(persoon, today)) queue(ctxAt(now), persoon, 'direct', today, tasks);
       });
     }
   };
@@ -396,7 +409,7 @@ export function createMailer(opts: MailerOptions) {
     }
     const taken = new Set(rows.map((r) => String(r.id)));
     const asks =
-      wantsNews(to) && !quiet ? aandacht(db, persoon, mailEvents(id), taken, publicUrl, taal) : [];
+      wantsNews(to) && !quiet ? aandacht(db, persoon, mailEvents(id), publicUrl, taal) : [];
     const reason = rows.some(
       ({ stap, herinneren }) =>
         stap === 'toegewezen' ||
@@ -404,13 +417,16 @@ export function createMailer(opts: MailerOptions) {
         (stap !== 'ligt' && herinneren === 'standaard'),
     );
     if (!reason && !asks.length) return null;
-    const paginas = new Set(asks.flatMap((a) => (a.pagina === null ? [] : [a.pagina])));
-    for (const a of asks) if (a.taak !== null) taken.add(a.taak);
+    // A mention under a task in the list stands with that task, not on a line of its own.
+    const vermeld = new Map(asks.map((a) => [a.taak, a.door]));
+    const los = asks.filter((a) => a.taak === null || !taken.has(a.taak));
+    const paginas = new Set(los.flatMap((a) => (a.pagina === null ? [] : [a.pagina])));
+    for (const a of los) if (a.taak !== null) taken.add(a.taak);
     const content = berichtMail(
       String(to.naam),
       {
-        taken: mailTasks(rows, persoon, taal),
-        aandacht: asks,
+        taken: mailTasks(rows, persoon, taal, vermeld),
+        aandacht: los,
         beantwoord: quiet ? { n: 0, namen: [] } : beantwoord(db, persoon, taal),
         nieuws: {
           n: wantsNews(to) && !quiet ? overigNieuws(db, persoon, id, { taken, paginas }) : 0,

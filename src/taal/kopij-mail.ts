@@ -95,6 +95,12 @@ export const mailTeksten = {
     '{0} hat {1} mit dir geteilt',
     '{0} ha condiviso {1} con te',
   ],
+  mentionedYou: [
+    '{0} vermeldde je',
+    '{0} mentioned you',
+    '{0} hat dich erwähnt',
+    '{0} ti ha menzionato',
+  ],
   newsMention: [
     '{0} vermeldde je bij {1}',
     '{0} mentioned you on {1}',

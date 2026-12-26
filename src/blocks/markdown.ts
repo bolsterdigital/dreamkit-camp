@@ -198,6 +198,17 @@ export type TekstLezing = {
 /** Without this the parser reads a text for a page exactly as for a comment (rich-document.ts). */
 const STATUSLABEL = '{:status ';
 
+type Omgeving = { campPage?: boolean; [key: string]: unknown } | undefined;
+/**
+ * The label of an image that a page reads again, as a comment: only its text is shown, so a
+ * status label in it stays the text it is. Undefined for a label that is shown as it was read.
+ * For the renderer and the reading for the mask, so that the two cannot differ (SAM-158).
+ */
+const labelOpnieuw = (token: Token, env: Omgeving): Token[] | undefined =>
+  env?.campPage && token.type === 'image' && token.content.includes(STATUSLABEL)
+    ? (md.parseInline(token.content, { ...env, campPage: false })[0]?.children ?? [])
+    : undefined;
+
 /**
  * Every link, image and definition in a text and in the Markdown of its blocks. A page takes the
  * text of a status label as it is and reads on after it, so only a text with one is read twice.
@@ -226,10 +237,17 @@ export const definitieTokens = (source: string): Definitie[] => leesTekst(source
 
 function linksIn(gelezen: Lezing[]): VerwijzingToken[] {
   const found: VerwijzingToken[] = [];
-  for (const { tekst, tokens, naarBron } of gelezen) {
+  for (const { tekst, tokens, env, naarBron } of gelezen) {
     const kaarten = inlineKaarten(tekst, tokens);
-    // `basis` is where the text these tokens come from starts in that of the inline token.
-    const visit = (tokens: Token[], kaart: Kaart, basis: number, buiten?: VerwijzingToken) => {
+    // `basis` is where the text these tokens come from starts in that of the inline token, and
+    // `label` what was found so far in the label of an image that is read twice.
+    const visit = (
+      tokens: Token[],
+      kaart: Kaart,
+      basis: number,
+      buiten?: VerwijzingToken,
+      label?: Set<string>,
+    ) => {
       const open = [buiten];
       for (const token of tokens) {
         const om = open.at(-1);
@@ -242,12 +260,19 @@ function linksIn(gelezen: Lezing[]): VerwijzingToken[] {
             in: om,
             plek: plekVan(van, token.meta.raw.length, kaart, naarBron),
           };
-          found.push(hier);
+          const sleutel = `${van} ${token.meta.raw}`;
+          if (!label?.has(sleutel)) found.push(hier);
+          label?.add(sleutel);
         }
         if (token.type === 'link_open') open.push(hier);
         else if (token.type === 'link_close') open.pop();
-        // The label of an image is parsed as a text of its own, from after the `![`.
-        if (token.children) visit(token.children, kaart, van + 2, hier);
+        // The label of an image is parsed as a text of its own, from after the `![`. What a page
+        // shows of one with a status label is another reading of that text; what either of the
+        // two finds counts, once. The second one is a comment's all the way down.
+        const opnieuw = label ? undefined : labelOpnieuw(token, env);
+        const hierin = opnieuw ? new Set<string>() : label;
+        for (const children of [token.children, opnieuw])
+          if (children) visit(children, kaart, van + 2, hier, hierin);
       }
     };
     for (const [{ children }, kaart] of kaarten) visit(children ?? [], kaart, 0);
@@ -258,6 +283,8 @@ function linksIn(gelezen: Lezing[]): VerwijzingToken[] {
 type Lezing = {
   tekst: string;
   tokens: Token[];
+  /** What the parser was given, with the definitions it found. */
+  env: Omgeving;
   definities: GelezenDefinitie[];
   naarBron: Kaart;
 };
@@ -267,7 +294,7 @@ function lezingen(source: string, campPage = false): Lezing[] {
   const lees = (tekst: string, naarBron: Kaart): Lezing => {
     const definities: GelezenDefinitie[] = [];
     const env = { campPage, definities, alleenVerwijzingen: true };
-    return { tekst, tokens: md.parse(tekst, env), definities, naarBron };
+    return { tekst, tokens: md.parse(tekst, env), env, definities, naarBron };
   };
   const hoofd = lees(genormaliseerd(source), bronKaart(source));
   const regels = lui(() => regelsVan(hoofd.tekst));
@@ -370,10 +397,7 @@ const inLink = (tokens: { type: string }[], idx: number) => {
 md.renderer.rules.image = (tokens, idx, options, env, self) => {
   const token = tokens[idx]!;
   const src = String(token.attrGet('src') ?? '');
-  const children =
-    env?.campPage && token.content.includes('{:status ')
-      ? md.parseInline(token.content, { ...env, campPage: false })[0]?.children
-      : token.children;
+  const children = labelOpnieuw(token, env) ?? token.children;
   const alt = self.renderInlineAsText(children ?? [], options, env).trim();
   if (inLink(tokens, idx)) return escapeHtml(alt || src);
   return `<a href="${escapeHtml(src)}" rel="noopener noreferrer nofollow">${escapeHtml(alt || src)}</a>`;

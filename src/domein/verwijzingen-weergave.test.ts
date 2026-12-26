@@ -24,7 +24,12 @@ import { leesTekst, renderMarkdown, renderPage } from '../blocks/markdown.ts';
 import { DICHT, doelVan } from '../blocks/verwijzing.ts';
 import { kopijVoor } from '../taal/kopij.ts';
 import { PUBLIC_URL } from '../testing.ts';
-import { maskeerVerwijzingen, type Zicht } from './verwijzingen.ts';
+import {
+  herstelVerwijzingen,
+  maskeerVerwijzingen,
+  zonderTitels,
+  type Zicht,
+} from './verwijzingen.ts';
 
 const ZAAD = Number(process.env.MASKER_ZAAD ?? 157);
 const N = Number(process.env.MASKER_N ?? 5000);
@@ -47,7 +52,8 @@ function reeks(zaad: number) {
  * after their use, status labels, tables, quotes, lists and blocks with and without Markdown of
  * their own. The other half is one paragraph dense in references, whose labels more often hold a
  * bare address: what stands in and right around a label decides where it ends, and that is where
- * a reading went wrong before.
+ * a reading went wrong before. Both have images with a status label in their label, some after a
+ * status label with a backtick in it: a page then reads as a link what is code in a comment.
  */
 function generator(rnd: () => number) {
   const kies = <T>(...xs: T[]): T => xs[Math.floor(rnd() * xs.length)]!;
@@ -118,6 +124,12 @@ function generator(rnd: () => number) {
       )()
     );
   };
+  const statusbeeld = (): string => {
+    const status = `{:status ${kies('positive', 'positive', 'goed')} `;
+    const binnen = keer(1, 2, () => kies(verwijzing(1), verwijzing(1), woord(), teken())).join(' ');
+    const beeld = `![${kies('', '', 'a ')}${status}${binnen}${kies('}', '}', '')}](${doel()})`;
+    return kans(0.5) ? `${status}\`} ${beeld} \`` : beeld;
+  };
   const metHaak = () =>
     kies(
       () => woord(),
@@ -126,6 +138,7 @@ function generator(rnd: () => number) {
       () => teken() + verwijzing() + teken(),
       () => ' ',
       () => verwijzing(),
+      () => (kans(0.3) ? statusbeeld() : verwijzing()),
       () => adres() + staart(),
       () => '[',
       () => ']',
@@ -201,7 +214,7 @@ function generator(rnd: () => number) {
       kies(
         () => teken() + verwijzing(2, 3) + teken(),
         () => verwijzing(2, 3),
-        () => verwijzing(2, 3),
+        () => (kans(0.3) ? statusbeeld() : verwijzing(2, 3)),
         () => adres() + staart(),
         () => woord() + ' ',
         () => teken(),
@@ -255,9 +268,16 @@ function metEigenTekst(adres: string, tekst: string): boolean {
 /** The address of every link in this HTML that `metEigenTekst` holds for. */
 function inHtml(html: string): string[] {
   const adressen: string[] = [];
-  for (const [, href, binnen] of html.matchAll(/<a\s[^>]*?href="([^"]*)"[^>]*>(.*?)<\/a>/gs)) {
-    const adres = zonderCodes(href!);
-    const tekst = zonderCodes(binnen!.replace(/<[^>]*>/g, '')).trim();
+  // A label with an `<address>` in it gives a link in a link, so the ends are counted.
+  const open: { href: string; van: number }[] = [];
+  for (const deel of html.matchAll(/<a\s[^>]*?href="([^"]*)"[^>]*>|<\/a>/g)) {
+    if (deel[1] !== undefined) {
+      open.push({ href: deel[1], van: deel.index + deel[0].length });
+      continue;
+    }
+    const { href, van } = open.pop()!;
+    const adres = zonderCodes(href);
+    const tekst = zonderCodes(html.slice(van, deel.index).replace(/<[^>]*>/g, '')).trim();
     if (metEigenTekst(adres, tekst)) adressen.push(adres);
   }
   return adressen;
@@ -284,14 +304,14 @@ tekenaar.renderInline = function (tokens, options, env) {
   const teksten: string[] = (beelden = []);
   const html = renderInline.call(this, tokens, options, env);
   beelden = buiten;
-  let inLink = false;
+  let diep = 0;
   for (const token of tokens) {
-    if (token.type === 'link_open') inLink = true;
-    else if (token.type === 'link_close') inLink = false;
+    if (token.type === 'link_open') diep++;
+    else if (token.type === 'link_close') diep--;
     else if (token.type === 'image') {
       const tekst = teksten.shift();
       assert.notEqual(tekst, undefined, 'the renderer shows an image without asking for its text');
-      if (inLink) noteer(token.attrGet('src'), tekst!);
+      if (diep) noteer(token.attrGet('src'), tekst!);
     }
   }
   return html;
@@ -355,12 +375,7 @@ test('SAM-157 the mask reads the links the display shows, and after masking no t
         if (j !== -1) over.splice(j, 1);
         return j !== -1;
       };
-      // A page reads the label of an image as a comment does, and the mask takes both readings.
-      const ookGelezen = wijze === 'pagina' ? lezing.reactie.map(({ href }) => href) : [];
-      const gemist = [
-        ...toont.links.filter((href) => !gelezenAls(href)),
-        ...toont.plat.filter((href) => !gelezenAls(href) && !ookGelezen.includes(href)),
-      ];
+      const gemist = [...toont.links, ...toont.plat].filter((href) => !gelezenAls(href));
       if (gemist.length) mis.push({ nietGelezenAls: wijze, gemist, gelezen });
       // A text the mask left as it is shows what it showed.
       const na = gemaskeerd === bron ? toont : await getoond(toon, gemaskeerd);
@@ -385,4 +400,54 @@ test('SAM-157 the mask reads the links the display shows, and after masking no t
   assert.ok(tel.metDefinitie > N / 20, JSON.stringify(tel));
   assert.ok(tel.gemaskeerd > N / 4, JSON.stringify(tel));
   assert.ok(tel.achtergehouden > N / 400, JSON.stringify(tel));
+});
+
+test('SAM-158 a title in a status label in an image is masked on a page, also where a comment reads code', async () => {
+  const titel = '[Geheime titel](/b/1111111)';
+  const dicht = '[@niet beschikbaar](/b/1111111)';
+  const beeld = (link: string) => `![{:status positive ${link}}](https://example.org/p)`;
+  // The backtick in the first label opens code for a comment, so only a page sees the image.
+  const inCode = (link: string, na = '') => `{:status positive \`} ${beeld(link)} \`${na}`;
+  const ander = ' en [Ander](/b/2222222)';
+  const pagina = async (tekst: string) => String(await renderPage(tekst, lezer()));
+  for (const [bron, gemaskeerd, model] of [
+    [beeld(titel), beeld(dicht), beeld('[@REF1](/b/1111111)')],
+    [inCode(titel), inCode(dicht), inCode('[@REF1](/b/1111111)')],
+    [
+      inCode(titel, ander),
+      inCode(dicht, ' en [@niet beschikbaar](/b/2222222)'),
+      inCode('[@REF1](/b/1111111)', ' en [@REF2](/b/2222222)'),
+    ],
+    [`> ${inCode(titel)}`, `> ${inCode(dicht)}`, `> ${inCode('[@REF1](/b/1111111)')}`],
+  ] as const) {
+    assert.match(await pagina(bron), /Geheime titel/);
+    assert.equal(maskeerVerwijzingen(bron, niemand), gemaskeerd);
+    assert.doesNotMatch(await pagina(gemaskeerd), /Geheime titel/);
+    assert.equal(zonderTitels(bron, PUBLIC_URL)?.tekst, model);
+    // Each is read once, at its own place.
+    const { pagina: gelezen } = leesTekst(bron);
+    for (const { raw, plek } of gelezen) {
+      const { van, tot } = plek()!;
+      assert.equal(bron.slice(van, tot), raw);
+    }
+    assert.equal(new Set(gelezen.map(({ plek }) => plek()!.van)).size, gelezen.length);
+    // An edit gives the title back where a comment reads the link too, and is refused elsewhere.
+    const bewerk = () => herstelVerwijzingen(`${gemaskeerd}\n\nNieuw`, bron, niemand);
+    if (bron === beeld(titel)) assert.equal(bewerk(), `${bron}\n\nNieuw`);
+    else assert.throws(bewerk, /alleen als gewone link/);
+  }
+  // Both readings of such a label can find the same link. It counts once, or an open link next to
+  // a hidden one would cost the reader the whole text.
+  const open: Zicht = { basis: PUBLIC_URL, leest: ({ id }) => id !== '1111111' };
+  const beide = `![{:status goed [Open](/b/2222222) ${titel}}](https://example.org/p)`;
+  assert.equal(leesTekst(beide).pagina.length, 3);
+  assert.equal(maskeerVerwijzingen(beide, open), beide.replace(titel, dicht));
+  // And what only the first of the two finds stays one to mask: the second reads it as code.
+  const eerste = `![{:status positive \`} ${titel} \`](https://example.org/p)`;
+  assert.equal(maskeerVerwijzingen(eerste, niemand), eerste.replace(titel, dicht));
+  // In a table too, where the text of a cell has a pipe and its source an escaped one.
+  const cel = (link: string) => `| a |\n| - |\n| ${inCode(link)} |`;
+  const bron = cel('[Geheime \\| titel](/b/1111111)');
+  assert.match(await pagina(bron), /Geheime \| titel/);
+  assert.equal(maskeerVerwijzingen(bron, niemand), cel(dicht));
 });

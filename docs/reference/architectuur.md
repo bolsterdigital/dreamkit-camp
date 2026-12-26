@@ -39,7 +39,7 @@ De mappen leunen nog over en weer op elkaar; een laagvolgorde is er niet. Wat ee
 
 | Ding         | Wat het is                                       | Belangrijkste velden                                                                                                                                                                               |
 | ------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Organisatie  | De klant                                         | naam                                                                                                                                                                                               |
+| Organisatie  | De klant                                         | naam, of Claude de opening van een bericht mag schrijven (§ De opening)                                                                                                                            |
 | Project      | De eenheid van toegang                           | organisatie, naam, slug, status                                                                                                                                                                    |
 | Persoon      | Iemand met een Dreamkit ID                       | ZITADEL-subject, naam, mail, voorkeuren (mailniveau, snooze tot, afgemeld), vlag `eigenaar` (hooguit één persoon), de cursor voor het bericht                                                      |
 | Lidmaatschap | Wie in welk project zit                          | persoon, project, rol `beheerder` of `deelnemer`                                                                                                                                                   |
@@ -155,7 +155,7 @@ Eén HTTP-API onder `/v1` is de waarheid. De CLI `samen` (dit pakket, `src/api/c
 
 ### Het bericht (SAM-143)
 
-`src/mail/bericht.ts` leidt af wat er in een mail hoort, `src/mail/mailer.ts` bepaalt wanneer er een gaat en verstuurt, `src/mail/mailtext.ts` heeft de woorden. Er is geen taalmodel bij betrokken.
+`src/mail/bericht.ts` leidt af wat er in een mail hoort, `src/mail/mailer.ts` bepaalt wanneer er een gaat en verstuurt, `src/mail/mailtext.ts` heeft de woorden. Alleen de opening kan van een taalmodel komen (§ De opening).
 
 - **Wanneer.** Op werkdagen, bij de eerste ronde na `SAMEN_MAIL_UUR` (standaard 8) in `SAMEN_TZ`, als een van deze redenen geldt: er is sinds de vorige mail iets nieuws gevraagd, er valt vandaag een stap van de herinneringsreeks (§ Herinneringsregels), of het is iemands eerste ronde van de week en er ligt iets. Is maandag een feestdag of lag de dienst eruit, dan is dat de eerstvolgende werkdag. Nieuws alleen is geen reden.
 - **Nieuw gevraagd** is een taak die toegewezen, teruggegeven of heropend is, een vermelding, of een pagina die iemand gericht met je deelde. Een taak is nieuw zolang geen mail hem noemde sinds hij bij je kwam te liggen (`aan_zet_sinds`, `toegewezen_op`); een mail die nooit de deur uit ging telt niet als genoemd, een `mislukt` bericht wel, want daarvan hoort Jaap. Wat je zelf deed is niet aan je gevraagd. Een vermelding in een passagegesprek blijft alleen in de inbox.
@@ -164,6 +164,18 @@ Eén HTTP-API onder `/v1` is de waarheid. De CLI `samen` (dit pakket, `src/api/c
 - **`herinneren: uit`** houdt een taak in de lijst zonder dat hij een reden is: geen stap van de reeks en niet de wekelijkse lijst. Dat hij aan je gevraagd wordt, hoor je wel één keer.
 - **De eigenaar krijgt hetzelfde bericht**, met wat aan hem gevraagd is. Wat via zijn pushkanaal gaat (§ Meldingen) staat er niet in.
 - **Waarom een taak in een mail stond** staat in `mail_taken.stap`: een stap van de reeks (`voor`, `deadline`, `na1` tot en met `na3`), `toegewezen`, `terug`, `week` of `ligt` (geen eigen reden). Alleen de stappen van de reeks tellen mee voor de escalatie.
+
+### De opening (SAM-144)
+
+De vaste zin boven het bericht noemt het aantal punten. Voor een organisatie waarvoor dat aan staat schrijft Claude daar hooguit twee zinnen: hoeveel punten er liggen, welk punt eerst moet en waarom. Code: `src/mail/opening.ts`. Dit is de enige plek waar Camp taaktekst naar een partij buiten de eigen machines stuurt; een wijziging vraagt een onafhankelijke review.
+
+- **Standaard uit.** `organisaties.opening` (migratie 037) staat op 0. Alleen het eigenaarstoken zet hem om: `PATCH /v1/organisaties/:id` met `{ "opening": true | false }`, of `samen organisatie wijzig <id> --opening aan|uit`; het log krijgt `organisatie.gewijzigd`. Het is met opzet geen MCP-tool. Een project zonder organisatie is altijd uit. Zonder `ANTHROPIC_API_KEY` is er nergens een aanroep; de sleutel weghalen is dus de noodrem, ook voor een opening die al bewaard is.
+- **Wanneer.** Bij het eerste versturen van een bericht met minstens twee punten, waarvan minstens één taak, en alleen als élk punt uit een project komt waarvoor het aan staat. Eén taak, vermelding of gedeelde pagina uit een ander project houdt het hele bericht bij de vaste zin. De mail met haast heeft altijd zijn vaste zin.
+- **Wat er meegaat.** Het aantal punten, de taal, en van de eerste tien taken de vraag, de titel, de deadline en of de taak beantwoord terugkwam. Geen project, organisatie, beschrijving, reactie, id of ontvanger. Van een vermelding of gedeelde pagina telt alleen het aantal mee. Elke tekst gaat eerst door `zonderTitels`; kan een verwijzing er niet uit, dan gaat die tekst niet mee. Daarna worden mailadressen, links en de namen van iedereen in Camp, ook losse voor- en achternamen, vervangen door `(address)`, `(link)` en `(name)`. Een naam van iemand die niet in Camp staat herkent de dienst niet.
+- **Wat eruit mag komen.** Wie een taak schrijft kan het model ermee sturen, dus de dienst keurt het antwoord (`keur`): platte tekst op één regel, 20 tot 320 tekens, hooguit twee zinnen, het juiste aantal punten in cijfers, en niets wat een mailprogramma tot link of telefoonnummer maakt. Wat de taaktekst zelf beweert kan in de opening terugkomen, net zoals die tekst in de lijst eronder staat.
+- **Altijd op tijd.** Alle openingen van een ronde worden tegelijk gevraagd, vóór de eerste mail weggaat, en samen krijgen ze dertig seconden. Een fout, een weigering, een afgekeurd antwoord of te laat geeft de vaste zin.
+- **Eén aanroep per bericht.** De vingerafdruk van de vraag staat in `mails.opening_bron` vóór de aanroep, de tekst daarna in `mails.opening`. Een nieuwe verzendpoging gebruikt dezelfde opening, maar alleen als de punten nog dezelfde zijn; anders komt de vaste zin.
+- **Log.** `[opening] mail <id>: <n> tokens in, <n> uit`, met `afgekeurd` erachter als de tekst niet door de keuring kwam, of de soort fout. Nooit de tekst.
 
 ### Zo is het gebouwd (SAM-4)
 

@@ -8,7 +8,8 @@
 //   2. Any time: a task newly asked with a deadline up to the next working day goes at once,
 //      after five quiet minutes, at most three mails per person per day. More than that waits
 //      for the message, like everything else.
-//   3. The outbox sends and retries.
+//   3. The outbox sends and retries. Before a message goes for the first time, a language model
+//      may word its opening (opening.ts); without it the fixed sentence stands there.
 //
 // Nobody who unsubscribed gets anything. During a pause, and with `digest` off, someone only
 // hears of tasks newly assigned to them. Each mail sent is an event (mail.verstuurd), on the
@@ -22,6 +23,7 @@ import { zichtVan, zonderVerborgen } from '../domein/verwijzingen.ts';
 import { escalate, seriesEscalated } from './escalations.ts';
 import { logEvent, type Ctx } from '../domein/events.ts';
 import { signLink } from './maillinks.ts';
+import { openingBron, vingerafdruk, vraagOpening, type Bron, type Schrijver } from './opening.ts';
 import {
   aandacht,
   aandachtTussen,
@@ -54,6 +56,10 @@ export type MailerOptions = {
   mailHour?: number;
   /** Quiet period before a mail about an urgent task, in minutes. */
   quietMinutes?: number;
+  /** Words the opening of a message; without it that is the fixed sentence. */
+  schrijver?: Schrijver | undefined;
+  /** How long all the openings of one round may hold up the mail. */
+  openingMs?: number;
 };
 
 export const ACTOR = 'samen';
@@ -65,6 +71,7 @@ const DIRECT_PER_DAY = 3;
 const CLAIM_MS = 5 * 60_000;
 const RECHECK_MS = 5 * 60_000;
 const LOOKUP_CLOCK_MARGIN_MS = 30_000;
+const OPENING_MS = 30_000;
 const UNKNOWN_DELIVERY = 'Verzending niet bevestigd';
 const isPaused = (person: Row, today: string) =>
   typeof person.snooze_tot === 'string' && person.snooze_tot >= today;
@@ -376,7 +383,11 @@ export function createMailer(opts: MailerOptions) {
    * The mail as it goes now: current titles, fresh links, and only what still lies with this
    * person. Null when no reason to send it is left.
    */
-  const render = (mail: Row, to: Row, now: Date): { content: Rendered; footer: Footer } | null => {
+  const render = (
+    mail: Row,
+    to: Row,
+    now: Date,
+  ): { content: Rendered; footer: Footer; bron?: Bron | undefined } | null => {
     const id = Number(mail.id);
     const persoon = Number(to.id);
     const taal = profieltaal(to);
@@ -422,6 +433,12 @@ export function createMailer(opts: MailerOptions) {
     const los = asks.filter((a) => a.taak === null || !taken.has(a.taak));
     const paginas = new Set(los.flatMap((a) => (a.pagina === null ? [] : [a.pagina])));
     for (const a of los) if (a.taak !== null) taken.add(a.taak);
+    const today = String(mail.dag);
+    const bron =
+      opts.schrijver &&
+      openingBron(db, { taken: rows, anders: los.map((a) => a.project), today }, publicUrl, taal);
+    // Written for other points than there are now: they changed since, or are no longer to be seen.
+    const past = bron && mail.opening && mail.opening_bron === vingerafdruk(bron);
     const content = berichtMail(
       String(to.naam),
       {
@@ -432,12 +449,13 @@ export function createMailer(opts: MailerOptions) {
           n: wantsNews(to) && !quiet ? overigNieuws(db, persoon, id, { taken, paginas }) : 0,
           url: `${publicUrl}/meldingen`,
         },
-        today: String(mail.dag),
+        opening: past ? String(mail.opening) : undefined,
+        today,
       },
       footer,
       taal,
     );
-    return { content, footer };
+    return { content, footer, bron };
   };
 
   const links = (persoon: number, now: Date): Footer => ({
@@ -446,25 +464,65 @@ export function createMailer(opts: MailerOptions) {
     afmelden: `${publicUrl}/m/afmelden?t=${signLink(linkSecret, 'afmelden', persoon, now)}`,
   });
 
+  const ontvanger = (persoon: number) =>
+    get(
+      db,
+      `SELECT id, naam, email, afgemeld_op, digest, mailniveau, snooze_tot,
+              subject, profieltaal, profieltaal_subject FROM personen WHERE id = ?`,
+      persoon,
+    );
+
+  /**
+   * Word the opening of the messages that go for the first time. All at once and before any of
+   * them goes, so that nothing changes between weighing a mail and sending it. A mail asks once:
+   * its fingerprint is stored before the call.
+   */
+  const writeOpenings = async (now: Date) => {
+    const { schrijver } = opts;
+    if (!schrijver) return;
+    const mails = all(
+      db,
+      `SELECT id, persoon_id, soort, dag FROM mails
+       WHERE status = 'wachtrij' AND soort = 'herinnering' AND dag = ? AND pogingen = 0
+         AND opening_bron IS NULL AND verzendclaim_tot IS NULL`,
+      localDay(now, timeZone),
+    );
+    if (!mails.length) return;
+    const signal = AbortSignal.timeout(opts.openingMs ?? OPENING_MS);
+    await Promise.all(
+      mails.map(async (mail) => {
+        const id = Number(mail.id);
+        const to = ontvanger(Number(mail.persoon_id));
+        const bron = to && !to.afgemeld_op && render(mail, to, now)?.bron;
+        if (!bron) return;
+        const { changes } = run(
+          db,
+          'UPDATE mails SET opening_bron = ? WHERE id = ? AND opening_bron IS NULL',
+          vingerafdruk(bron),
+          id,
+        );
+        if (!changes) return;
+        const opening = await vraagOpening(schrijver, id, bron, signal);
+        if (opening) run(db, 'UPDATE mails SET opening = ? WHERE id = ?', opening, id);
+      }),
+    );
+  };
+
   const sendQueued = async (now: Date) => {
+    const started = Date.now();
+    await writeOpenings(now);
     const queued = all(
       db,
-      `SELECT id, persoon_id, soort, dag, pogingen, fout, aangemaakt FROM mails
+      `SELECT id, persoon_id, soort, dag, pogingen, fout, aangemaakt, opening, opening_bron FROM mails
        WHERE status = 'wachtrij' AND verzendclaim_tot IS NULL
          AND (volgende_poging IS NULL OR volgende_poging <= ?)
        ORDER BY id`,
       now.toISOString(),
     );
     const today = localDay(now, timeZone);
-    const started = Date.now();
     for (const mail of queued) {
       const id = Number(mail.id);
-      const to = get(
-        db,
-        `SELECT id, naam, email, afgemeld_op, digest, mailniveau, snooze_tot,
-                subject, profieltaal, profieltaal_subject FROM personen WHERE id = ?`,
-        Number(mail.persoon_id),
-      );
+      const to = ontvanger(Number(mail.persoon_id));
       if (!to || to.afgemeld_op) {
         skip(id, 'afgemeld');
         continue;

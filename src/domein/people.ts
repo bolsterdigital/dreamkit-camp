@@ -41,17 +41,30 @@ export function createOrganisation(ctx: Ctx, naam: string): Row {
   }
 }
 
+const metSchakelaar = (org: Row): Row => ({ ...org, opening: org.opening === 1 });
+
 export const listOrganisations = (db: Db) =>
-  all(db, 'SELECT id, naam, aangemaakt FROM organisaties ORDER BY naam');
+  all(db, 'SELECT id, naam, opening, aangemaakt FROM organisaties ORDER BY naam').map(
+    metSchakelaar,
+  );
 
 /** By id or by name. */
 export function findOrganisation(db: Db, ref: number | string): Row {
   const row =
     typeof ref === 'number' || /^\d+$/.test(ref)
-      ? get(db, 'SELECT id, naam, aangemaakt FROM organisaties WHERE id = ?', Number(ref))
-      : get(db, 'SELECT id, naam, aangemaakt FROM organisaties WHERE naam = ?', ref);
+      ? get(db, 'SELECT id, naam, opening, aangemaakt FROM organisaties WHERE id = ?', Number(ref))
+      : get(db, 'SELECT id, naam, opening, aangemaakt FROM organisaties WHERE naam = ?', ref);
   if (!row) throw notFound(`onbekende organisatie ${ref}`);
-  return row;
+  return metSchakelaar(row);
+}
+
+/** Whether Claude may word the opening of a message with tasks of this client (opening.ts). */
+export function patchOrganisation(ctx: Ctx, id: number, { opening }: { opening: boolean }): Row {
+  const org = findOrganisation(ctx.db, id);
+  if (org.opening === opening) return org;
+  run(ctx.db, 'UPDATE organisaties SET opening = ? WHERE id = ?', opening ? 1 : 0, id);
+  logEvent(ctx, 'organisatie.gewijzigd', {}, { id, opening });
+  return findOrganisation(ctx.db, id);
 }
 
 // ------------------------------------------------------------------------ personen

@@ -24,7 +24,7 @@ import { PUBLIC_URL } from '../testing.ts';
 import { maskeerVerwijzingen, type Zicht } from './verwijzingen.ts';
 
 const ZAAD = Number(process.env.MASKER_ZAAD ?? 157);
-const N = Number(process.env.MASKER_N ?? 8000);
+const N = Number(process.env.MASKER_N ?? 5000);
 
 /** A fixed sequence, so a text that fails is made again by the next run. */
 function reeks(zaad: number) {

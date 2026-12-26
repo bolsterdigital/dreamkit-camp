@@ -3,8 +3,15 @@
 
 /** A page (`b`) or task (`t`) a link points to. */
 export type Verwijzing = { soort: 'b' | 't'; id: string };
+/** How many characters the texts of one answer may still count together (SAM-138). */
+export type Leesbudget = { over: number };
 /** What one reader may open; `basis` is this site's own address. */
-export type Zicht = { basis: string; leest(doel: Verwijzing): boolean };
+export type Zicht = {
+  basis: string;
+  leest(doel: Verwijzing): boolean;
+  /** Shared by all that is read for one answer. Without it nothing is counted. */
+  budget?: Leesbudget;
+};
 
 /** The label of a reference whose title this reader may not see, as the API gives it. */
 export const DICHT = '@niet beschikbaar';

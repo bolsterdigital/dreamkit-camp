@@ -1,11 +1,18 @@
-// SAM-136: what one text may cost has a bound, above which nothing is searched.
+// SAM-136: what one text may cost has a bound, above which nothing is searched. SAM-138: so has
+// what the texts of one answer cost together.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PUBLIC_URL } from '../testing.ts';
+import { TEXT_MAX } from '../api/bodies.ts';
+import { verwijzingTokens } from '../blocks/markdown.ts';
+import { PUBLIC_URL, twoProjects } from '../testing.ts';
 import {
   herstelVerwijzingen,
+  LEESBUDGET,
+  leesbudget,
+  maskeerAntwoord,
   maskeerVerwijzingen,
   MAX_HAKEN,
+  MAX_HERSTELD,
   zonderTitels,
   type Zicht,
 } from './verwijzingen.ts';
@@ -73,4 +80,103 @@ test('SAM-136 a label or title of any length is masked, and gives no error', () 
     `[a]: ${D} "${'r\n'.repeat(5_000)}"`,
   ])
     assert.ok(maskeerVerwijzingen(bron, zicht).length < 50, bron.slice(0, 20));
+});
+
+const NIET_GETOOND = '(tekst niet getoond: hier staat te veel tekst bij elkaar)';
+/** A text of this length with one reference. */
+const vol = (lengte: number, ref = `[GEHEIM](${D})`) =>
+  ref + ' '.repeat(3) + 'x'.repeat(lengte - ref.length - 3);
+
+test('SAM-138 a restored text is no longer than one that is sent', () => {
+  assert.ok(MAX_HERSTELD <= TEXT_MAX);
+  const lang = `[${'G'.repeat(TEXT_MAX - 100)}](${D})`;
+  assert.throws(() => herstelVerwijzingen(`${DICHT} ${'x'.repeat(200)}`, lang, zicht), {
+    status: 422,
+    message: /te groot/,
+  });
+});
+
+test('SAM-138 the texts of one answer share a budget, and what no longer fits is not read', () => {
+  assert.equal(LEESBUDGET, 400_000);
+  const groot = Array.from({ length: 6 }, (_, i) => vol(TEXT_MAX - i));
+  const kaal = 'y'.repeat(TEXT_MAX);
+  const antwoord = {
+    titel: `[GEHEIM](${D})`,
+    tekst: `Zie [GEHEIM](${D})`,
+    // The log names the text it became and the text it was: one reading.
+    log: [{ van: `Zie [GEHEIM](${D})` }, { van: groot[0], naar: groot[1] }, { van: groot[1] }],
+    reacties: [...groot.slice(2), kaal, `Kort [GEHEIM](${D})`, '[x](/b/7654321)'],
+  };
+  const budget = leesbudget();
+  const gezien = maskeerAntwoord(antwoord, { ...zicht, budget }) as typeof antwoord;
+  const dicht = (tekst: string | undefined) => tekst!.replace(`[GEHEIM](${D})`, DICHT);
+  assert.equal(gezien.titel, antwoord.titel);
+  assert.equal(gezien.tekst, `Zie ${DICHT}`);
+  assert.deepEqual(gezien.log.slice(1), [
+    { van: dicht(groot[0]), naar: dicht(groot[1]) },
+    { van: dicht(groot[1]) },
+  ]);
+  // A text that is too long now leaves room for a short one, and one without an address is free.
+  assert.deepEqual(gezien.reacties, [
+    dicht(groot[2]),
+    NIET_GETOOND,
+    NIET_GETOOND,
+    NIET_GETOOND,
+    kaal,
+    `Kort ${DICHT}`,
+    '[x](/b/7654321)',
+  ]);
+  assert.ok(budget.over >= 0 && budget.over < TEXT_MAX);
+  // Who may open the target gets the same ones, so it says nothing about the target.
+  const open = maskeerAntwoord(antwoord, { ...ieder, budget: leesbudget() }) as typeof antwoord;
+  assert.deepEqual(
+    open.reacties.map((tekst) => tekst === NIET_GETOOND),
+    gezien.reacties.map((tekst) => tekst === NIET_GETOOND),
+  );
+});
+
+test('SAM-138 each answer has its own budget, and saving does not count', async () => {
+  const t = await twoProjects();
+  const { taakA } = t.ids;
+  const pad = `/v1/taken/${taakA}`;
+  const tekst = vol(TEXT_MAX - 1000);
+  for (let i = 0; i < 6; i++)
+    assert.equal((await t.asDeelnemerA('POST', `${pad}/reacties`, { tekst })).status, 201);
+  // Equal texts are one reading, so each gets its own.
+  for (let i = 0; i < 6; i++)
+    t.db.prepare('UPDATE reacties SET tekst = tekst || ? WHERE id = ?').run(String(i), i + 1);
+  const beschrijving = `Zie [GEHEIM](${D}) en doe het`;
+  assert.equal((await t.owner('PATCH', pad, { beschrijving })).status, 200);
+  for (const lees of [t.asDeelnemerA, t.asBeheerderA, t.owner, t.asAgentA, t.asDeelnemerA]) {
+    const { status, body } = await lees('GET', pad);
+    assert.equal(status, 200);
+    assert.equal(body.beschrijving, `Zie ${DICHT} en doe het`);
+    const weg = body.reacties.map((r: { tekst: string }) => r.tekst === NIET_GETOOND);
+    assert.deepEqual(weg, [false, false, false, false, true, true]);
+    assert.doesNotMatch(JSON.stringify(body), /GEHEIM/);
+  }
+  // What was not shown is not what the text now says.
+  for (const nieuw of [NIET_GETOOND, `${NIET_GETOOND} en meer`]) {
+    const res = await t.owner('PATCH', pad, { beschrijving: nieuw });
+    assert.equal(res.status, 422);
+    assert.match(res.body.error, /niet getoond/);
+  }
+  assert.equal(herstelVerwijzingen(`${NIET_GETOOND}!`, NIET_GETOOND, zicht), `${NIET_GETOOND}!`);
+});
+
+test('SAM-138 a reading for the mask finds the links the page has, whatever stands around them', () => {
+  // Marks and bare addresses are left out of it: they do not move a link.
+  const bron = [
+    `**[a](${D})** _x_ ~~[b](/p)~~ http://a.nl/[c](/q) *[d*](/r)*`,
+    `![*e* [f](/s)](/t) {:status positive goed} {:status positive [g](/u)}`,
+    '- zonder haak\n- [h][1]\n\n[1]: /v',
+  ].join('\n\n');
+  const adressen = (alsPagina: boolean) =>
+    verwijzingTokens(bron, alsPagina).map(({ href }) => href);
+  const reactie = [D, '/p', '/r', '/t', '/s', '/u', '/v'];
+  assert.deepEqual(adressen(false), reactie);
+  assert.deepEqual(
+    adressen(true),
+    reactie.filter((href) => href !== '/u'),
+  );
 });

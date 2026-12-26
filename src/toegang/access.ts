@@ -1,6 +1,6 @@
 import { logFor } from './taaklog.ts';
-import { scopeOf, type Rol, type Scope } from './scope.ts';
-import { maskeerResponse, zichtVan, type Zicht } from '../domein/verwijzingen.ts';
+import { scopeOf, zichtVoor, type Rol, type Scope } from './scope.ts';
+import { maskeerResponse, type Zicht } from '../domein/verwijzingen.ts';
 import { lezerVan, zietPaginaPubliek, zietTaakPubliek } from '../domein/publiek.ts';
 import { z } from 'zod';
 import { ROUTES } from './route-lijsten.ts';
@@ -314,10 +314,7 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
         throw unknownRoute(c);
       if (isDash(p)) checkDashGrant(db, p);
       const scope = () => scopeOf(db, p);
-      const zicht = () => {
-        const rollen = scope();
-        return zichtVan(db, publicUrl, lezerVan(db, p), (project) => rollen.get(project));
-      };
+      const zicht = zichtVoor(db, publicUrl, p);
       const write: Req['write'] = (fn) =>
         tx(db, () => {
           if (isDash(p)) checkDashGrant(db, p);

@@ -97,18 +97,37 @@ if (!referentie) throw new Error('markdown-it: regel reference ontbreekt');
 md.block.ruler.at('reference', (state, startLine, endLine, silent) => {
   const definities = state.env?.definities as GelezenDefinitie[] | undefined;
   if (!definities || silent) return referentie(state, startLine, endLine, silent);
-  const alle: Referenties = (state.env.references as Referenties | undefined) ?? {};
+  const alle = state.env.references as Referenties | undefined;
   const eigen: Referenties = {};
   state.env.references = eigen;
   const gelezen = referentie(state, startLine, endLine, silent);
-  state.env.references = alle;
+  // Without a definition there is no list: with an empty one each `[a][b]` is looked up in it.
+  const gevuld = alle ?? (Object.keys(eigen).length ? {} : undefined);
+  state.env.references = gevuld;
   for (const [label, gevonden] of Object.entries(eigen)) {
-    alle[label] ??= gevonden;
+    gevuld![label] ??= gevonden;
     const van = state.bMarks[startLine]! + state.tShift[startLine]!;
     const tot = state.eMarks[state.line - 1]!;
     definities.push({ href: gevonden.href, raw: state.src.slice(van, tot), van, tot });
   }
   return gelezen;
+});
+
+// The mask only asks where links and images stand (`alleenVerwijzingen`). The marks of bold,
+// italic and struck text do not decide that, and a bare address has no text of its own: this
+// last rule only looks in the text around the links that were read.
+for (const naam of ['emphasis', 'strikethrough'] as const) {
+  const regel = md.inline.ruler.getRules('').find((rule) => rule.name.startsWith(naam));
+  if (!regel) throw new Error(`markdown-it: regel ${naam} ontbreekt`);
+  md.inline.ruler.at(
+    naam,
+    (state, silent) => !state.env?.alleenVerwijzingen && regel(state, silent),
+  );
+}
+const kaleAdressen = md.core.ruler.getRules('').find((rule) => rule.name.startsWith('linkify'));
+if (!kaleAdressen) throw new Error('markdown-it: regel linkify ontbreekt');
+md.core.ruler.at('linkify', (state) => {
+  if (!state.env?.alleenVerwijzingen) kaleAdressen(state);
 });
 
 type Dicht = { label: string; grens?: boolean };
@@ -171,14 +190,47 @@ const plekVan = (van: number, lengte: number, ...kaarten: Kaart[]) =>
     return begin === undefined || eind === undefined ? undefined : { van: begin, tot: eind + 1 };
   });
 
+/** One reading of a text: its links and images, and its definitions. */
+export type TekstLezing = {
+  /** As a comment reads them, and as a page does: the same list when the two do not differ. */
+  reactie: VerwijzingToken[];
+  pagina: VerwijzingToken[];
+  /** Used or not, with the text from the label on. A comment and a page read the same ones. */
+  definities: Definitie[];
+};
+
+/** Without this the parser reads a text for a page exactly as for a comment (rich-document.ts). */
+const STATUSLABEL = '{:status ';
+
 /**
- * Every link and image in a text and in the Markdown of its blocks, as a comment reads it or,
- * with `alsPagina`, as a page does. The two differ where a status label stands: a page takes
- * its text as it is, and reads on after it.
+ * Every link, image and definition in a text and in the Markdown of its blocks. A page takes the
+ * text of a status label as it is and reads on after it, so only a text with one is read twice.
  */
-export function verwijzingTokens(source: string, alsPagina = false): VerwijzingToken[] {
+export function leesTekst(source: string): TekstLezing {
+  const gelezen = lezingen(source);
+  const reactie = linksIn(gelezen);
+  return {
+    reactie,
+    pagina: source.includes(STATUSLABEL) ? linksIn(lezingen(source, true)) : reactie,
+    definities: gelezen.flatMap(({ definities, naarBron }) =>
+      definities.map(({ href, raw, van }) => ({
+        href,
+        raw,
+        plek: plekVan(van, raw.length, naarBron),
+      })),
+    ),
+  };
+}
+
+/** The links and images as a comment reads a text or, with `alsPagina`, as a page does. */
+export const verwijzingTokens = (source: string, alsPagina = false): VerwijzingToken[] =>
+  leesTekst(source)[alsPagina ? 'pagina' : 'reactie'];
+
+export const definitieTokens = (source: string): Definitie[] => leesTekst(source).definities;
+
+function linksIn(gelezen: Lezing[]): VerwijzingToken[] {
   const found: VerwijzingToken[] = [];
-  for (const { tekst, tokens, naarBron } of lezingen(source, alsPagina)) {
+  for (const { tekst, tokens, naarBron } of gelezen) {
     const kaarten = inlineKaarten(tekst, tokens);
     // `basis` is where the text these tokens come from starts in that of the inline token.
     const visit = (tokens: Token[], kaart: Kaart, basis: number, buiten?: VerwijzingToken) => {
@@ -207,19 +259,6 @@ export function verwijzingTokens(source: string, alsPagina = false): VerwijzingT
   return found;
 }
 
-/**
- * Every definition in a text and in the Markdown of its blocks, used or not, with its text from
- * the label on. A comment and a page read the same ones.
- */
-export const definitieTokens = (source: string): Definitie[] =>
-  lezingen(source).flatMap(({ definities, naarBron }) =>
-    definities.map(({ href, raw, van }) => ({
-      href,
-      raw,
-      plek: plekVan(van, raw.length, naarBron),
-    })),
-  );
-
 type Lezing = {
   tekst: string;
   tokens: Token[];
@@ -231,16 +270,19 @@ type Lezing = {
 function lezingen(source: string, campPage = false): Lezing[] {
   const lees = (tekst: string, naarBron: Kaart): Lezing => {
     const definities: GelezenDefinitie[] = [];
-    return { tekst, tokens: md.parse(tekst, { campPage, definities }), definities, naarBron };
+    const env = { campPage, definities, alleenVerwijzingen: true };
+    return { tekst, tokens: md.parse(tekst, env), definities, naarBron };
   };
   const hoofd = lees(genormaliseerd(source), bronKaart(source));
   const regels = lui(() => regelsVan(hoofd.tekst));
   const blokken = hoofd.tokens.flatMap((token) => {
+    // Without a bracket a block holds no link, image or definition.
+    if (token.type !== 'fence' || !token.content.includes('[')) return [];
     // The first line of a fence is its opening.
     const kaart = lui(() => inhoudKaart(regels(), token.content, token.map![0] + 1));
     return blokTeksten(token).map(({ tekst, van }) =>
       lees(tekst, (index) => {
-        const inHoofd = kaart()?.[van + index];
+        const inHoofd = kaart()?.(van + index);
         return inHoofd === undefined ? undefined : hoofd.naarBron(inHoofd);
       }),
     );

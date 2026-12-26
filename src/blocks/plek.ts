@@ -33,6 +33,32 @@ export function bronKaart(source: string): Kaart {
   return (index) => kaart()[index];
 }
 
+/**
+ * A way back that is written down only where it jumps: `vanaf` says where in the other text a
+ * character stands, and the ones after it follow on from there. Called in the order of the text.
+ */
+export function stukkenKaart() {
+  const begin = [0];
+  const naar = [0];
+  return {
+    vanaf(index: number, plek: number) {
+      if (plek - index === naar.at(-1)! - begin.at(-1)!) return;
+      begin.push(index);
+      naar.push(plek);
+    },
+    plek(index: number) {
+      let onder = 0;
+      let boven = begin.length;
+      while (boven - onder > 1) {
+        const midden = (onder + boven) >> 1;
+        if (begin[midden]! <= index) onder = midden;
+        else boven = midden;
+      }
+      return naar[onder]! + index - begin[onder]!;
+    },
+  };
+}
+
 type Regel = { tekst: string; van: number };
 
 export function regelsVan(tekst: string): Regel[] {
@@ -55,14 +81,19 @@ const zonderEind = (s: string, tekens: string) => {
  * and an indent take something off the start of a line and never off its end, so each line is
  * laid against the end of its own.
  */
-export function inhoudKaart(regels: Regel[], inhoud: string, eerste: number): number[] | undefined {
-  const plek: number[] = [];
+export function inhoudKaart(regels: Regel[], inhoud: string, eerste: number): Kaart | undefined {
+  const kaart = stukkenKaart();
+  let index = -1;
   for (const [i, deel] of inhoud.split('\n').entries()) {
-    if (i) plek.push(regels[eerste + i - 1]!.van + regels[eerste + i - 1]!.tekst.length);
+    const vorige = regels[eerste + i - 1];
+    if (i) kaart.vanaf(index, vorige!.van + vorige!.tekst.length);
+    index++;
     const kern = deel.replace(/^[ \t]+/, '');
     const regel = regels[eerste + i];
     if (!kern) {
-      for (let j = 0; j < deel.length; j++) plek.push(regel?.van ?? 0);
+      // No link starts or ends in white space.
+      if (deel) kaart.vanaf(index, regel?.van ?? 0);
+      index += deel.length;
       continue;
     }
     if (!regel) return undefined;
@@ -71,9 +102,10 @@ export function inhoudKaart(regels: Regel[], inhoud: string, eerste: number): nu
     const kop = zonderEind(zonderEind(kaal, '#'), ' \t\v\f\r');
     const eind = [regel.tekst, kaal, kop].find((s) => s.endsWith(kern))?.length;
     if (eind === undefined) return undefined;
-    for (let j = 0; j < deel.length; j++) plek.push(regel.van + eind - deel.length + j);
+    kaart.vanaf(index, regel.van + eind - deel.length);
+    index += deel.length;
   }
-  return plek;
+  return (plek) => (plek < index ? kaart.plek(plek) : undefined);
 }
 
 /** The cells of a table row that starts at `van`, split like markdown-it does. */
@@ -118,9 +150,9 @@ export function inlineKaarten(tekst: string, tokens: Token[]): Map<Token, Kaart>
     const kaart = lui(() => {
       if (!deze) return inhoudKaart(regels(), token.content, token.map![0]);
       const cel = deze()[nr];
-      return cel?.tekst === token.content ? cel.plek : undefined;
+      return cel?.tekst === token.content ? (index: number) => cel.plek[index] : undefined;
     });
-    kaarten.set(token, (index) => kaart()?.[index]);
+    kaarten.set(token, (index) => kaart()?.(index));
   }
   return kaarten;
 }

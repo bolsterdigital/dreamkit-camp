@@ -52,7 +52,7 @@ import { PubliekBody, lezerVan, eisPaginaPubliek, eisTaakPubliek } from '../dome
 import { tx, type Db } from '../opslag/db.ts';
 import { conflict, invalid, notFound } from '../errors.ts';
 import { listEscalations } from '../mail/escalations.ts';
-import { maskeerResponse, zichtVan } from '../domein/verwijzingen.ts';
+import { leesbudget, maskeerResponse, zichtVan } from '../domein/verwijzingen.ts';
 import { listMeldingen, ownerId } from '../meldingen/meldingen.ts';
 import { zetVolgen } from '../meldingen/volgen.ts';
 import { searchMentions } from '../domein/reactievermeldingen.ts';
@@ -430,7 +430,12 @@ export function v1App(opts: V1Options) {
   const lezer = (c: Context<Env>) => lezerVan(db, c.env.principal);
   // The owner token reads every project, also what is in concept, but not what is shared with
   // others by name.
-  const zicht = (c: Context<Env>) => zichtVan(db, publicUrl, lezer(c), () => 'beheerder');
+  const budgetten = new WeakMap<Context, ReturnType<typeof leesbudget>>();
+  const zicht = (c: Context<Env>) => {
+    const budget = budgetten.get(c) ?? leesbudget();
+    budgetten.set(c, budget);
+    return zichtVan(db, publicUrl, lezer(c), () => 'beheerder', budget);
+  };
   app.use('*', async (c, next) => {
     await next();
     c.res = await maskeerResponse(c.res, () => zicht(c));

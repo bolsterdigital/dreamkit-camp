@@ -19,6 +19,8 @@ export function registerStatusLabels(md: MarkdownIt) {
   md.core.ruler.at('inline', (state) => {
     for (const [i, token] of state.tokens.entries()) {
       if (token.type !== 'inline') continue;
+      // A reading for the mask looks for links and images only, and both start with a bracket.
+      if (state.env.alleenVerwijzingen && !token.content.includes('[')) continue;
       const parent = state.tokens[i - 1]?.type;
       const status = state.env.campPage && (parent === 'paragraph_open' || parent === 'td_open');
       token.children ??= [];

@@ -1,22 +1,24 @@
-// The words of the mails (our own text in the recipient's language):
-// the mail at assignment and the daily mail (the reminders, and since SAM-19 the news under
-// "Sinds de vorige mail"). Plain text plus a small HTML version with
-// the same content; every value from a user is escaped in the HTML, and the subject is one
-// line (transport.ts). Every mail ends with the two signed links.
+// The words of the mails (our own text in the recipient's language): the one message per working
+// day with what lies with someone, and the mail about a task that cannot wait for it (SAM-143,
+// bericht.ts). Plain text plus a small HTML version with the same content; every value from a
+// user is escaped in the HTML, and the subject is one line (transport.ts). Every mail ends with
+// the two signed links.
 
-import type { DirecteRegel, MailProject, Regel } from '../meldingen/meldingen.ts';
-import type { Step } from './rhythm.ts';
+import type { Aandacht } from './bericht.ts';
 
 import { EIGENAAR } from '../domein/auteur.ts';
 import { kopijVoor } from '../taal/kopij.ts';
 import type { Taal } from '../taal/profieltaal.ts';
 
 export type MailTask = {
-  id: string;
   titel: string;
   /** What the task asks in one line, as the recipient may read it (SAM-141). */
   vraag: string | null;
-  project: MailProject;
+  /** For a task back with its maker: what the assignee did. */
+  terug: string | null;
+  /** Who mentioned the recipient under this task since the last message. */
+  vermeldDoor: string | null;
+  project: string;
   deadline: string | null;
   url: string;
 };
@@ -38,25 +40,18 @@ const esc = (s: string) =>
 
 const firstName = (naam: string) => naam.trim().split(/\s+/)[0] || naam;
 
-/** The deadline as a reminder says it, given the step and today. */
-export function deadlinePhrase(
-  task: MailTask,
-  stap: Step | 'toegewezen',
-  today: string,
-  taal: Taal = 'nl',
-): string {
+/** The deadline as a mail of `today` says it. */
+function deadlinePhrase(deadline: string | null, today: string, taal: Taal): string {
   const { tekst } = kopijVoor(taal);
-  if (!task.deadline) return tekst('noDeadline');
-  if (task.deadline === today) return tekst('deadlineToday');
-  if (task.deadline < today) return tekst('deadlinePast', longDate(task.deadline, taal));
-  if (stap === 'deadline' && task.deadline === nextDay(today)) return tekst('deadlineTomorrow');
-  return tekst('deadlineDate', longDate(task.deadline, taal));
+  if (!deadline) return tekst('noDeadline');
+  if (deadline === today) return tekst('deadlineToday');
+  if (deadline < today) return tekst('deadlinePast', longDate(deadline, taal));
+  if (deadline === nextDay(today)) return tekst('deadlineTomorrow');
+  return tekst('deadlineDate', longDate(deadline, taal));
 }
 
 const nextDay = (iso: string) =>
   new Date(new Date(`${iso}T00:00:00Z`).getTime() + 86_400_000).toISOString().slice(0, 10);
-
-type Line = { task: MailTask; phrase: string };
 
 type BodyContent = { text: string[]; html: string };
 
@@ -103,177 +98,122 @@ ${outro ? `<p style="${p}">${esc(outro)}</p>` : ''}
   return { text, html };
 }
 
-export function assignmentMail(
+/** Everything one mail says; `today` is the day it is of. */
+export type Bericht = {
+  taken: MailTask[];
+  /** Mentions and pages shared with this person. */
+  aandacht: Aandacht[];
+  /** What they answered and who has it now. */
+  beantwoord: { n: number; namen: string[] };
+  /** How many other meldingen there are, and where they are. */
+  nieuws: { n: number; url: string };
+  today: string;
+};
+
+const block = `${p}padding:12px 16px;border-left:4px solid #0b5e57;background:#f5f5f8;`;
+const link = (url: string, words: string, about?: string) =>
+  `<a href="${esc(url)}"${about ? ` aria-label="${esc(`${words}: ${about}`)}"` : ''} style="color:#0b5e57;font-weight:600;">${esc(words)}</a>`;
+
+/** One task: what it asks (or its title), what it is about, and one link. */
+function taskBlock(task: MailTask, today: string, taal: Taal): BodyContent {
+  const { tekst } = kopijVoor(taal);
+  const kop = task.vraag ?? task.titel;
+  const over = [
+    ...(task.vraag ? [task.titel] : []),
+    ...(task.terug ? [task.terug] : []),
+    ...(task.vermeldDoor ? [tekst('mentionedYou', task.vermeldDoor)] : []),
+  ];
+  const wanneer = deadlinePhrase(task.deadline, today, taal);
+  const haast = task.deadline !== null && task.deadline <= nextDay(today);
+  const words = tekst(task.vraag ? 'giveAnswer' : 'openInCamp');
+  return {
+    text: [kop, [...over, task.project, wanneer].join(' · '), `${words}: ${task.url}`, ''],
+    html: `<div style="${block}">
+<p style="margin:0 0 4px;font-weight:600;">${esc(kop)}</p>
+<p style="margin:0 0 8px;color:#4a4a55;">${esc([...over, task.project].join(' · '))} · <span${haast ? ' style="color:#a11212;"' : ''}>${esc(wanneer)}</span></p>
+${link(task.url, words, kop)}
+</div>`,
+  };
+}
+
+/** The mail with all that lies with this person. The opening is fixed; the code picks the rest. */
+export function berichtMail(
   naam: string,
-  tasks: MailTask[],
+  bericht: Bericht,
   footer: Footer,
   taal: Taal = 'nl',
 ): Rendered {
-  const { tekst } = kopijVoor(taal);
-  const one = tasks.length === 1;
-  const subject = one
-    ? tekst('newTaskSubject', tasks[0]!.titel)
-    : tekst('newTasksSubject', tasks.length);
-  const intro = one
-    ? tekst('newTaskIntro', EIGENAAR)
-    : tekst('newTasksIntro', EIGENAAR, tasks.length);
-  const lines = tasks.map((task) => ({
-    task,
-    phrase: task.deadline
-      ? tekst('deadlineDate', longDate(task.deadline, taal))
-      : tekst('noDeadline'),
-  }));
-  const outro = tekst('assignmentOutro');
-  const content = {
-    text: lines.flatMap(({ task, phrase }) => [
-      task.titel,
-      ...(task.vraag ? [task.vraag] : []),
-      `${task.project.naam} · ${phrase}`,
-      task.url,
-      '',
-    ]),
-    html: lines
-      .map(
-        ({ task, phrase }) =>
-          `<p style="${p}padding:12px 16px;border-left:4px solid #0b5e57;background:#f5f5f8;">
-<a href="${esc(task.url)}" style="color:#0b5e57;font-weight:600;">${esc(task.titel)}</a><br>
-${task.vraag ? `${esc(task.vraag)}<br>\n` : ''}<span style="color:#4a4a55;">${esc(task.project.naam)} · ${esc(phrase)}</span></p>`,
-      )
-      .join('\n'),
-  };
-  return { subject, ...body(taal, naam, intro, content, outro, footer) };
-}
-
-type DigestItem = { titel: string; vraag?: string | null; tekst: string; url: string };
-
-function digestContent(taal: Taal, lines: Line[], nieuws: Regel[]): BodyContent {
-  const { tekst } = kopijVoor(taal);
+  const { taken, aandacht, beantwoord, nieuws, today } = bericht;
+  const { tekst, tag } = kopijVoor(taal);
+  const n = taken.length + aandacht.length;
+  const [eerste] = taken;
+  const subject =
+    n > 1
+      ? tekst('messageSubjectMany', n)
+      : eerste
+        ? tekst('messageSubjectOne', eerste.vraag ?? eerste.titel)
+        : (aandacht[0]?.tekst ?? 'Camp');
+  const blocks = taken.map((task) => taskBlock(task, today, taal));
   const open = tekst('openInCamp');
-  const projects = new Map<number, { naam: string; taken: DigestItem[]; nieuws: DigestItem[] }>();
-  const section = ({ id, naam }: MailProject) => {
-    const group = projects.get(id) ?? { naam, taken: [], nieuws: [] };
-    projects.set(id, group);
-    return group;
-  };
-  for (const { task, phrase } of lines)
-    section(task.project).taken.push({
-      titel: task.titel,
-      vraag: task.vraag,
-      tekst: phrase,
-      url: task.url,
-    });
-  for (const item of nieuws) if (item.project) section(item.project).nieuws.push(item);
-  const overflow = nieuws.find((item) => item.project === null);
-
-  const itemsText = (items: DigestItem[]) =>
-    items.flatMap((item) => [
-      item.titel,
-      ...(item.vraag ? [item.vraag] : []),
-      item.tekst,
-      `${open}: ${item.url}`,
-      '',
-    ]);
-  const link = (url: string, title?: string) =>
-    `<a href="${esc(url)}"${title ? ` aria-label="${esc(`${open}: ${title}`)}"` : ''} style="color:#0b5e57;font-size:0.875em;">${esc(open)}</a>`;
-  const itemsHtml = (items: DigestItem[]) =>
-    items.map(
-      (item) => `<p style="${p}"><strong>${esc(item.titel)}</strong><br>
-${item.vraag ? `${esc(item.vraag)}<br>\n` : ''}<span style="color:#4a4a55;">${esc(item.tekst)}</span><br>
-${link(item.url, item.titel)}</p>`,
-    );
-  const sinds = tekst('sinceLastEmail');
-  return {
+  const bij = new Intl.ListFormat(tag, { style: 'long', type: 'conjunction' }).format(
+    beantwoord.namen,
+  );
+  const klaar =
+    beantwoord.n > 1
+      ? tekst('answeredMany', beantwoord.n, bij)
+      : beantwoord.n && tekst('answeredOne', bij);
+  const meldingen = tekst(nieuws.n === 1 ? 'updateCountOne' : 'updateCountMany', nieuws.n);
+  const content = {
     text: [
-      ...[...projects.values()].flatMap((group) => [
-        group.naam,
-        '',
-        ...itemsText(group.taken),
-        ...(group.nieuws.length && group.taken.length ? [sinds, ''] : []),
-        ...itemsText(group.nieuws),
-      ]),
-      ...(overflow ? [overflow.tekst, `${open}: ${overflow.url}`, ''] : []),
+      ...blocks.flatMap((b) => b.text),
+      ...aandacht.flatMap((a) => [a.tekst, `${open}: ${a.url}`, '']),
+      ...(klaar ? [klaar, ''] : []),
+      ...(nieuws.n ? [tekst('alsoNew', meldingen), nieuws.url, ''] : []),
     ],
     html: [
-      ...[...projects.values()].flatMap((group) => [
-        `<h2 style="margin:24px 0 12px;font-size:18px;">${esc(group.naam)}</h2>`,
-        ...itemsHtml(group.taken),
-        ...(group.nieuws.length && group.taken.length
-          ? [`<h3 style="margin:12px 0;font-size:16px;">${esc(sinds)}</h3>`]
-          : []),
-        ...itemsHtml(group.nieuws),
-      ]),
-      ...(overflow ? [`<p style="${p}">${esc(overflow.tekst)}<br>${link(overflow.url)}</p>`] : []),
+      ...blocks.map((b) => b.html),
+      ...aandacht.map(
+        (a) => `<div style="${block}">
+<p style="margin:0 0 8px;font-weight:600;">${esc(a.tekst)}</p>
+${link(a.url, open, a.tekst)}
+</div>`,
+      ),
+      ...(klaar ? [`<p style="${p}">${esc(klaar)}</p>`] : []),
+      ...(nieuws.n
+        ? [
+            // The words around the link are ours; the link stands where {0} is.
+            `<p style="${p}">${esc(tekst('alsoNew', '\u0000')).replace('\u0000', () => link(nieuws.url, meldingen))}</p>`,
+          ]
+        : []),
     ].join('\n'),
   };
-}
-
-export function reminderSubject(lines: Line[], newsCount: number, taal: Taal): string {
-  const { tekst } = kopijVoor(taal);
-  const [first] = lines;
-  if (!first) return newsCount === 1 ? tekst('newsSubject') : tekst('newsSubjects', newsCount);
-  return lines.length === 1
-    ? tekst('reminderSubject', first.task.titel, first.phrase)
-    : tekst('remindersSubject', lines.length);
-}
-
-export function reminderLines(items: { task: MailTask; stap: Step }[], today: string, taal: Taal) {
-  return items.map(({ task, stap }) => ({ task, phrase: deadlinePhrase(task, stap, today, taal) }));
-}
-
-export function reminderMail(
-  naam: string,
-  items: { task: MailTask; stap: Step }[],
-  today: string,
-  footer: Footer,
-  nieuws: Regel[] = [],
-  taal: Taal = 'nl',
-): Rendered {
-  const { tekst } = kopijVoor(taal);
-  const lines = reminderLines(items, today, taal);
-  const content = digestContent(taal, lines, nieuws);
-  const subject = reminderSubject(lines, nieuws.length, taal);
-  if (!items.length)
-    return {
-      subject,
-      ...body(taal, naam, tekst('newsIntro'), content, tekst('newsOutro'), footer),
-    };
-  const late = items.some(({ task }) => task.deadline !== null && task.deadline < today);
-  const intro =
-    items.length === 1
-      ? late
-        ? tekst('lateTaskIntro')
-        : tekst('reminderIntro')
-      : tekst('remindersIntro');
-  const outro = late ? tekst('lateReminderOutro', EIGENAAR) : tekst('reminderOutro');
+  const intro = n === 1 ? tekst('messageIntroOne') : tekst('messageIntroMany', n);
+  const late = taken.some((task) => task.deadline !== null && task.deadline < today);
+  const outro = late ? tekst('lateReminderOutro', EIGENAAR) : tekst('signInHint');
   return { subject, ...body(taal, naam, intro, content, outro, footer) };
 }
 
-export function directMail(
+/** The mail about tasks that are needed before the next message can bring them. */
+export function dringendMail(
   naam: string,
-  items: DirecteRegel[],
+  taken: MailTask[],
+  today: string,
   footer: Footer,
   taal: Taal = 'nl',
 ): Rendered {
   const { tekst } = kopijVoor(taal);
-  const subject = items.length === 1 ? items[0]!.tekst : tekst('directSubject');
-  const intro = tekst('directIntro');
-  const cta = (r: DirecteRegel) => tekst(r.reactie === null ? 'openInCamp' : 'replyOnPage');
+  const [eerste] = taken;
+  const subject =
+    taken.length === 1
+      ? tekst('urgentSubjectOne', eerste!.vraag ?? eerste!.titel)
+      : tekst('urgentSubjectMany', taken.length);
+  const blocks = taken.map((task) => taskBlock(task, today, taal));
   const content = {
-    text: items.flatMap((r) => [
-      r.tekst,
-      ...(r.reactie === null ? [] : ['', r.reactie, '']),
-      `${cta(r)}: ${r.url}`,
-      '',
-    ]),
-    html: items
-      .map(
-        (r) => `<div style="${p}">
-<p style="margin:0 0 8px;font-weight:600;">${esc(r.tekst)}</p>
-${r.reactie === null ? '' : `<blockquote style="margin:0 0 8px;padding:8px 12px;border-left:4px solid #0b5e57;white-space:pre-wrap;overflow-wrap:anywhere;">${esc(r.reactie)}</blockquote>`}
-<a href="${esc(r.url)}" style="color:#0b5e57;font-weight:600;">${esc(cta(r))}</a>
-</div>`,
-      )
-      .join('\n'),
+    text: blocks.flatMap((b) => b.text),
+    html: blocks.map((b) => b.html).join('\n'),
   };
-  return { subject, ...body(taal, naam, intro, content, '', footer) };
+  return {
+    subject,
+    ...body(taal, naam, tekst('urgentIntro'), content, tekst('signInHint'), footer),
+  };
 }

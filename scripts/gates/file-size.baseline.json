@@ -4,7 +4,7 @@
     "src/toegang/access.ts": 1044,
     "src/web/passages.js": 1480,
     "src/web/web.test.ts": 1531,
-    "src/web/web.ts": 3866
+    "src/web/web.ts": 3863
   },
   "exempt": {
     "src/taal/kopij-camp.ts": "kopijcatalogus: \u00e9\u00e9n item per UI-tekst in vier talen, geen logica"

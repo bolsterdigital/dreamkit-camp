@@ -20,8 +20,9 @@ import { zietPaginaPubliek, zietTaakPubliek } from '../domein/publiek.ts';
 //     nobody: what an agent does is news for Jaap too, so scripts and timers with the owner
 //     token send X-Samen-Agent (without it they are Jaap himself, and he hears nothing).
 //
-// The direct channel covers reactions, reopened tasks and request updates. The owner's task
-// notifications go to his existing push channel.
+// The owner's task notifications (reactions, reopenings) go to his existing push channel. For
+// everyone else news stands under Meldingen; only a mention or a page shared with someone is a
+// reason for mail (SAM-143, mail/bericht.ts).
 //
 // Kwestie (SAM-52, kwestie.ts): on a task or page that carries the key of a repo item, every
 // reaction, klaarmelding, reopening and passage reaction also reaches the owner, whether he
@@ -36,15 +37,14 @@ import { zietPaginaPubliek, zietTaakPubliek } from '../domein/publiek.ts';
 
 import { zichtVan, zonderVerborgen } from '../domein/verwijzingen.ts';
 import { kopijVoor } from '../taal/kopij.ts';
-import { verzoekStatusLabels } from '../taal/kopij-verzoeken.ts';
-import type { VerzoekStatus } from '../domein/verzoeken.ts';
 import type { Taal } from '../taal/profieltaal.ts';
 import { all, get, type Db, type Row } from '../opslag/db.ts';
 import { gedeeldeNaam, naamVoorJaap } from '../domein/auteur.ts';
 import { kwestieVan } from '../domein/kwestie.ts';
-import { mentionedIn, mentionedUnder, mentions } from '../domein/reactievermeldingen.ts';
+import { mentionedIn, mentionedUnder } from '../domein/reactievermeldingen.ts';
 
-export type Kanaal = 'dagmail' | 'direct' | 'eigenaar';
+/** Where someone finds it: under Meldingen, or (the eigenaar) also as a push. */
+export type Kanaal = 'inbox' | 'eigenaar';
 
 export type MeldSoort =
   | 'klaar_gemeld'
@@ -79,16 +79,6 @@ export type Gebeurtenis = Row & {
   persoon_id: number | null;
   gegevens: string;
 };
-
-export const DIRECTE_GEBEURTENISSEN = new Set([
-  'taak.reactie',
-  'pagina.reactie',
-  'pagina.vermelding',
-  'pagina.gedeeld',
-  'taak.heropend',
-  'verzoek.status',
-  'verzoek.samenvatting',
-]);
 
 const STATUS_SOORTEN = ['aangemaakt', 'concept', 'gepubliceerd', 'afgerond'].flatMap((s) => [
   `pagina.${s}`,
@@ -277,7 +267,8 @@ function projectMembers(db: Db, project: number, owner: number | null): number[]
 type Rule = {
   soort: MeldSoort;
   wie: number[];
-  direct: boolean;
+  /** About a task: the owner hears it on his own channel. */
+  push?: boolean;
   /** The owner hears it as the maker of the task: on his own channel. */
   maker?: boolean;
   /** About a kwestie: the owner hears it on his own channel. */
@@ -301,7 +292,7 @@ function rule(db: Db, e: Gebeurtenis, g: Record<string, unknown>, owner: number 
   if (soort === undefined || owner === null || kwestieVan(db, e) === null) return base;
   return base
     ? { ...base, wie: [...base.wie, owner], kwestie: true }
-    : { soort, wie: [owner], direct: false, kwestie: true };
+    : { soort, wie: [owner], kwestie: true };
 }
 
 /** The news for who follows a task or page (the rules at the top of this file). */
@@ -315,26 +306,24 @@ function followRule(
   switch (e.soort) {
     case 'taak.klaar_gemeld': {
       const maker = taak === null ? null : taskMaker(db, taak, owner);
-      return maker === null
-        ? null
-        : { soort: 'klaar_gemeld', wie: [maker], direct: false, maker: true };
+      return maker === null ? null : { soort: 'klaar_gemeld', wie: [maker], maker: true };
     }
     case 'taak.reactie':
       return taak === null
         ? null
-        : { soort: 'reactie', wie: taskFollowers(db, taak, owner), direct: true };
+        : { soort: 'reactie', wie: taskFollowers(db, taak, owner), push: true };
     case 'pagina.gedeeld':
       return e.pagina_id !== null && e.persoon_id !== null
-        ? { soort: 'pagina_gedeeld', wie: [e.persoon_id], direct: true }
+        ? { soort: 'pagina_gedeeld', wie: [e.persoon_id], push: true }
         : null;
     case 'pagina.vermelding':
       return e.pagina_id !== null && e.persoon_id !== null
-        ? { soort: 'pagina_vermelding', wie: [e.persoon_id], direct: true }
+        ? { soort: 'pagina_vermelding', wie: [e.persoon_id], push: true }
         : null;
     case 'pagina.reactie':
       return e.pagina_id === null
         ? null
-        : { soort: 'reactie', wie: pageFollowers(db, e.pagina_id, owner), direct: true };
+        : { soort: 'reactie', wie: pageFollowers(db, e.pagina_id, owner), push: true };
     case 'verzoek.samenvatting':
     case 'verzoek.status':
       if (e.pagina_id === null) return null;
@@ -347,19 +336,19 @@ function followRule(
       return {
         soort: e.soort === 'verzoek.status' ? 'verzoek_status' : 'verzoek_samenvatting',
         wie: pageFollowers(db, e.pagina_id, owner),
-        direct: true,
+        push: true,
       };
     case 'taak.heropend':
       return e.persoon_id === null || taak === null || taskAssignee(db, taak) !== e.persoon_id
         ? null
-        : { soort: 'heropend', wie: [e.persoon_id], direct: true };
+        : { soort: 'heropend', wie: [e.persoon_id], push: true };
     case 'taak.gewijzigd': {
       if (!taak || !['titel', 'vraag', 'beschrijving', 'deadline'].some((k) => k in g)) return null;
       // The assignee who had the task then: whoever got it later had it new, by mail.
       const row = get(db, 'SELECT toegewezen_aan, toegewezen_op FROM taken WHERE id = ?', taak);
       return row?.toegewezen_aan == null || String(row.toegewezen_op) > String(e.tijd)
         ? null
-        : { soort: 'gewijzigd', wie: [Number(row.toegewezen_aan)], direct: false };
+        : { soort: 'gewijzigd', wie: [Number(row.toegewezen_aan)] };
     }
     case 'taak.afgerond':
     case 'taak.vervallen':
@@ -368,17 +357,16 @@ function followRule(
         : {
             soort: e.soort === 'taak.afgerond' ? 'afgerond' : 'vervallen',
             wie: [e.persoon_id],
-            direct: false,
           };
     case 'taak.toegewezen': {
       const van = g.van == null ? null : Number(g.van);
       return van === null || van === (g.naar == null ? null : Number(g.naar))
         ? null
-        : { soort: 'weggehaald', wie: [van], direct: false };
+        : { soort: 'weggehaald', wie: [van] };
     }
     case 'pagina.aangemaakt':
       return g.status === 'gepubliceerd' && e.project_id !== null
-        ? { soort: 'pagina_nieuw', wie: projectMembers(db, e.project_id, owner), direct: false }
+        ? { soort: 'pagina_nieuw', wie: projectMembers(db, e.project_id, owner) }
         : null;
     case 'pagina.gepubliceerd': {
       if (e.pagina_id === null || e.project_id === null) return null;
@@ -393,14 +381,14 @@ function followRule(
         e.id,
       );
       return wasVisible
-        ? { soort: 'pagina_gewijzigd', wie: pageFollowers(db, e.pagina_id, owner), direct: false }
-        : { soort: 'pagina_nieuw', wie: projectMembers(db, e.project_id, owner), direct: false };
+        ? { soort: 'pagina_gewijzigd', wie: pageFollowers(db, e.pagina_id, owner) }
+        : { soort: 'pagina_nieuw', wie: projectMembers(db, e.project_id, owner) };
     }
     case 'pagina.gewijzigd':
     case 'pagina.afgerond':
       return e.pagina_id === null
         ? null
-        : { soort: 'pagina_gewijzigd', wie: pageFollowers(db, e.pagina_id, owner), direct: false };
+        : { soort: 'pagina_gewijzigd', wie: pageFollowers(db, e.pagina_id, owner) };
     default:
       return null;
   }
@@ -425,27 +413,15 @@ export function weeg(db: Db, e: Gebeurtenis, owner = ownerId(db)): Weging | null
   for (const persoon of new Set(r.wie)) {
     if (persoon === self || !ziet(db, persoon, e, owner)) continue;
     const kanaal: Kanaal =
-      persoon === owner && (r.maker || r.kwestie || (r.direct && e.taak_id !== null))
+      persoon === owner && (r.maker || r.kwestie || (r.push && e.taak_id !== null))
         ? 'eigenaar'
-        : r.direct
-          ? 'direct'
-          : 'dagmail';
+        : 'inbox';
     ontvangers.push({ persoon, kanaal });
   }
   return ontvangers.length ? { soort: r.soort, ontvangers } : null;
 }
 
-const EVENT_COLUMNS = `id, tijd, actor, soort, project_id, pagina_id, taak_id, persoon_id, gegevens`;
-
-/** The events after `na`, up to and including `tot`, oldest first. */
-export function eventsBetween(db: Db, na: number, tot: number): Gebeurtenis[] {
-  return all(
-    db,
-    `SELECT ${EVENT_COLUMNS} FROM gebeurtenissen WHERE id > ? AND id <= ? ORDER BY id`,
-    na,
-    tot,
-  ) as Gebeurtenis[];
-}
+export const EVENT_COLUMNS = `id, tijd, actor, soort, project_id, pagina_id, taak_id, persoon_id, gegevens`;
 
 export function eventById(db: Db, id: number): Gebeurtenis | undefined {
   return get(db, `SELECT ${EVENT_COLUMNS} FROM gebeurtenissen WHERE id = ?`, id) as
@@ -474,12 +450,6 @@ export function actorName(
   return gedeeldeNaam(actor, ownerId(db), lid, kopijVoor(taal).tekst) ?? 'Camp';
 }
 
-export type MailProject = { id: number; naam: string };
-export type Regel =
-  | { project: MailProject; titel: string; tekst: string; url: string }
-  | { project: null; tekst: string; url: string };
-export type DirecteRegel = { tekst: string; url: string; reactie: string | null };
-
 function reactionText(db: Db, e: Gebeurtenis): string | null {
   const { reactie } = JSON.parse(e.gegevens) as { reactie?: number };
   if (reactie === undefined) return null;
@@ -504,195 +474,6 @@ function passageText(db: Db, e: Gebeurtenis): string | null {
     e.pagina_id,
   );
   return row ? String(row.tekst) : null;
-}
-
-function verzoekRegel(e: Gebeurtenis, tekst: ReturnType<typeof kopijVoor>['tekst']) {
-  if (e.soort === 'verzoek.samenvatting') return tekst('newsRequestSummary');
-  const { naar } = JSON.parse(e.gegevens) as { naar: VerzoekStatus };
-  return tekst('newsRequestStatus', tekst(verzoekStatusLabels[naar]));
-}
-
-/** All direct items that still reach the recipient, with current reaction text. */
-export function directeRegels(
-  db: Db,
-  persoon: number,
-  events: Gebeurtenis[],
-  publicUrl: string,
-  taal: Taal = 'nl',
-): DirecteRegel[] {
-  const { tekst } = kopijVoor(taal);
-  const owner = ownerId(db);
-  const items: DirecteRegel[] = [];
-  const zicht = zichtVan(db, publicUrl, persoon);
-  const verberg = (bron: string | null) =>
-    bron === null ? null : zonderVerborgen(bron, zicht, tekst('referenceUnavailable'));
-  for (const e of events) {
-    const w = weeg(db, e, owner);
-    if (!w?.ontvangers.some((o) => o.persoon === persoon && o.kanaal === 'direct')) continue;
-    const target =
-      e.taak_id !== null
-        ? get(db, 'SELECT titel FROM taken WHERE id = ?', e.taak_id)
-        : get(db, 'SELECT titel FROM paginas WHERE id = ?', e.pagina_id);
-    if (!target) continue;
-    const door = actorName(db, e.actor, e.project_id, taal);
-    const { reactie } = JSON.parse(e.gegevens) as { reactie?: number };
-    const vermeld =
-      w.soort === 'pagina_vermelding' ||
-      (w.soort === 'reactie' && reactie !== undefined && mentions(db, reactie, persoon));
-    const titel = tekst('quotedTitle', String(target.titel));
-    items.push({
-      tekst:
-        w.soort === 'verzoek_status' || w.soort === 'verzoek_samenvatting'
-          ? `${titel} · ${verzoekRegel(e, tekst)}`
-          : tekst(
-              w.soort === 'heropend'
-                ? 'newsReopened'
-                : w.soort === 'pagina_gedeeld'
-                  ? 'newsShared'
-                  : vermeld
-                    ? 'newsMention'
-                    : 'newsComment',
-              door,
-              titel,
-            ),
-      url: e.taak_id !== null ? `${publicUrl}/t/${e.taak_id}` : `${publicUrl}/b/${e.pagina_id}`,
-      reactie: verberg(reactionText(db, e)),
-    });
-  }
-  return items;
-}
-
-/**
- * The lines of "Sinds de vorige mail" for this person: of these events only what reaches them
- * by the daily mail, as it is weighed now. One per task and kind of news (three
- * comments on one task are one line), one per page for its changes. Current titles.
- */
-export function regels(
-  db: Db,
-  persoon: number,
-  events: Gebeurtenis[],
-  publicUrl: string,
-  max = 30,
-  taal: Taal = 'nl',
-): Regel[] {
-  const { tekst, tag, datum } = kopijVoor(taal);
-  const list = new Intl.ListFormat(tag, { style: 'long', type: 'conjunction' });
-  const comments = (door: string, n: number) =>
-    n === 1 ? tekst('digestComment', door) : tekst('digestComments', n, door);
-  const pageKind = (kind: string) => {
-    switch (kind) {
-      case 'briefing':
-        return tekst('briefing');
-      case 'notitie':
-        return tekst('noteKind');
-      case 'plan':
-        return tekst('plan');
-      case 'idee':
-        return tekst('idea');
-      case 'verzoek':
-        return tekst('requestKind');
-      default:
-        return tekst('page');
-    }
-  };
-  const groups = new Map<
-    string,
-    { soort: MeldSoort; e: Gebeurtenis; actors: string[]; n: number }
-  >();
-  const owner = ownerId(db);
-  for (const e of events) {
-    const w = weeg(db, e, owner);
-    if (!w?.ontvangers.some((o) => o.persoon === persoon && o.kanaal !== 'eigenaar')) continue;
-    const key = `${w.soort}:${e.taak_id ?? e.pagina_id}`;
-    const group = groups.get(key);
-    if (group) {
-      group.n++;
-      if (w.soort === 'verzoek_status') group.e = e;
-      if (!group.actors.includes(e.actor)) group.actors.push(e.actor);
-    } else groups.set(key, { soort: w.soort, e, actors: [e.actor], n: 1 });
-  }
-  const lines: Regel[] = [];
-  for (const { soort, e, actors, n } of groups.values()) {
-    const names = [...new Set(actors.map((a) => actorName(db, a, e.project_id, taal)))];
-    const door = list.format(names);
-    if (e.taak_id !== null) {
-      const t = get(
-        db,
-        `SELECT t.titel, t.deadline, p.id AS project_id, p.naam AS project
-         FROM taken t JOIN projecten p ON p.id = t.project_id WHERE t.id = ?`,
-        e.taak_id,
-      );
-      if (!t) continue;
-      let regel: string;
-      switch (soort) {
-        case 'reactie':
-          regel = comments(door, n);
-          break;
-        case 'klaar_gemeld':
-          regel = tekst('newsReported', door);
-          break;
-        case 'heropend':
-          regel = tekst('digestReopened', door);
-          break;
-        case 'gewijzigd':
-          regel = t.deadline
-            ? tekst(
-                'newsDeadlineChanged',
-                door,
-                datum(String(t.deadline), { day: 'numeric', month: 'long', year: 'numeric' }),
-              )
-            : tekst('newsChanged', door);
-          break;
-        case 'afgerond':
-          regel = tekst('newsCompleted');
-          break;
-        case 'vervallen':
-          regel = tekst('newsCancelled');
-          break;
-        default:
-          regel = tekst('newsUnassigned');
-      }
-      lines.push({
-        project: { id: Number(t.project_id), naam: String(t.project) },
-        titel: String(t.titel),
-        tekst: regel,
-        url: `${publicUrl}/t/${e.taak_id}`,
-      });
-    } else if (e.pagina_id !== null) {
-      const p = get(
-        db,
-        `SELECT b.titel, b.soort, pr.id AS project_id, pr.naam AS project FROM paginas b
-         JOIN projecten pr ON pr.id = b.project_id WHERE b.id = ?`,
-        e.pagina_id,
-      );
-      if (!p) continue;
-      const kind = pageKind(String(p.soort));
-      const regel =
-        soort === 'pagina_nieuw'
-          ? tekst('newsPage', taal === 'de' ? kind : kind.toLocaleLowerCase(tag), door)
-          : soort === 'reactie'
-            ? comments(door, n)
-            : soort === 'pagina_gedeeld'
-              ? tekst('digestPageShared', door)
-              : soort === 'pagina_vermelding'
-                ? tekst('digestPageMention', door)
-                : soort === 'verzoek_status' || soort === 'verzoek_samenvatting'
-                  ? verzoekRegel(e, tekst)
-                  : tekst('newsChanged', door);
-      lines.push({
-        project: { id: Number(p.project_id), naam: String(p.project) },
-        titel: String(p.titel),
-        tekst: regel,
-        url: `${publicUrl}/b/${e.pagina_id}`,
-      });
-    }
-  }
-  if (lines.length <= max) return lines;
-  const rest = lines.length - max + 1;
-  return [
-    ...lines.slice(0, max - 1),
-    { project: null, tekst: tekst('newsMore', rest), url: `${publicUrl}/` },
-  ];
 }
 
 // ------------------------------------------------------------- Jaap's channel

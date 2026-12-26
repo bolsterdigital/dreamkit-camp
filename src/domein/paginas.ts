@@ -502,7 +502,7 @@ export function patchPagina(ctx: Ctx, id: string, patch: PaginaPatch, opslaan: O
   if (publiekGewijzigd) schrijfPubliek(ctx.db, id, Number(pagina.project_id), publiek!);
   // Out of concept, the tasks under it become visible to the people they are assigned to.
   // That is where their reminder series starts (mailer.ts, rhythm.ts): not at creation, or the
-  // first reminder would go out with the mail at assignment, and the series would already be
+  // first reminder would go out with the first word of the task, and the series would already be
   // half run before anyone saw the task.
   if (pagina.status === 'concept' && changed.status && changed.status !== 'concept') {
     leverToewijzingen(ctx.db, { pagina: id });

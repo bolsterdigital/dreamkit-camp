@@ -121,6 +121,14 @@ export function inboxStand(db: Db, persoon: number) {
   )!;
   return { ongelezen: Number(r.ongelezen), tot: Number(r.tot) };
 }
+/** The unread items of what happened after `sinds`, each with the task or page it is about. */
+export const ongelezenSinds = (db: Db, persoon: number, sinds: string) =>
+  all(
+    db,
+    `SELECT t.id AS taak, b.id AS pagina ${zichtbaar} AND i.gelezen=0 AND g.tijd > ?`,
+    persoon,
+    sinds,
+  );
 export function inboxLijst(
   db: Db,
   persoon: number,

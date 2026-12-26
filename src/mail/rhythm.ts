@@ -1,6 +1,7 @@
-// The reminder rhythm (architectuur § Herinneringsregels, besluit Jaap 2026-12-03): a mail at
-// assignment; three working days before the deadline; on the deadline; then every two working
-// days. After three reminders past the deadline the series stops and Jaap gets a task in Taken.
+// The reminder rhythm (architectuur § Herinneringsregels, besluit Jaap 2026-12-03): three
+// working days before the deadline; on the deadline; then every two working days. After three
+// reminders past the deadline the series stops and Jaap gets a task in Taken. Since SAM-143 a
+// step is a reason for the one message of the day (bericht.ts), not a mail of its own.
 // Only on working days, in the morning: Monday to Friday, except the Dutch public holidays of
 // the Algemene termijnenwet (SAM-17: 25 December and 1 January 2027 are Fridays).
 //
@@ -8,7 +9,7 @@
 // run is caught up the next working day instead of being lost:
 //   - before the deadline: "voor" from three working days before it, "deadline" on the last
 //     working day on or before it (a Saturday deadline is reminded on Friday). A step whose day
-//     came before the task was assigned is skipped: the mail at assignment just said it all;
+//     came before the task was assigned is skipped: the message that brought the task said it;
 //   - past the deadline: na1, na2, na3, each at least two working days after the previous one
 //     (the first two working days after the deadline, or after the assignment when the task was
 //     already late then), and two working days after na3 the escalation.
@@ -79,6 +80,11 @@ export function addWorkdays(iso: string, n: number): string {
     if (isWorkday(toIso(d))) left--;
   }
   return toIso(d);
+}
+
+/** The Monday of the week `iso` is in. */
+export function monday(iso: string): string {
+  return shift(iso, -((toDate(iso).getUTCDay() + 6) % 7));
 }
 
 /** The last working day on or before `iso`. */

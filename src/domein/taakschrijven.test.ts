@@ -351,6 +351,7 @@ test('a queued digest retries with its other tasks only after an extension reque
     get(t.db, 'SELECT status FROM mails WHERE id = ?', Number(queued.id))?.status,
     'verstuurd',
   );
-  assert.match(mem.sent.at(-1)!.text, /De andere taak/);
-  assert.doesNotMatch(mem.sent.at(-1)!.text, /Taak voor deelnemer A/);
+  const bericht = mem.sent.filter((m) => m.to.email === 'deel-a@example.org').at(-1)!.text;
+  assert.match(bericht, /De andere taak/);
+  assert.doesNotMatch(bericht, /Taak voor deelnemer A/);
 });

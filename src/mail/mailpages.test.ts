@@ -266,7 +266,7 @@ test('a pause warning for a draft briefing says assignment mail waits for public
   for (const result of [created, reassigned]) {
     assert.match(
       result.body.waarschuwing,
-      /mail bij toewijzen pas zodra je de briefing publiceert/i,
+      /krijgt pas mail over de taak zodra je de briefing publiceert/i,
     );
     assert.match(result.body.waarschuwing, /herinneringen staan op pauze/i);
   }
@@ -294,7 +294,7 @@ test('a deadline on the pause boundary escalates, a later deadline joins on exte
   const second = await assign('2026-12-11');
   assert.match(
     first.waarschuwing,
-    /krijgt de mail bij toewijzen\. De herinneringen staan op pauze/i,
+    /krijgt wel een mail over deze nieuwe taak\. De herinneringen staan op pauze/i,
   );
   assert.equal(second.waarschuwing, undefined);
   await w.page('POST', url, { dagen: '14' });

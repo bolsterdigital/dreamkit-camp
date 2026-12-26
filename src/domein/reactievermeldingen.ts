@@ -16,9 +16,9 @@ import { zietPaginaPubliek, zietTaakPubliek } from './publiek.ts';
 // takes no reactions at all (reacties.ts), so there the reaction itself is refused first.
 //
 // A mentioned person follows the task or page from then on, like everyone who commented on it
-// (meldingen.ts, taskFollowReasons and pageFollowers): this reaction reaches them in the inbox
-// and by direct mail under the ordinary mail rules, and so do later ones. A withdrawn reaction
-// mentions nobody any more. A concept (SAM-53) mentions nobody: placing one writes a reaction
+// (meldingen.ts, taskFollowReasons and pageFollowers): this reaction and later ones reach them
+// in the inbox, and the mention itself in the next message (mail/bericht.ts). A withdrawn
+// reaction mentions nobody any more. A concept (SAM-53) mentions nobody: placing one writes a reaction
 // without vermeldingen.
 
 import { all, get, run, type Db, type Row } from '../opslag/db.ts';

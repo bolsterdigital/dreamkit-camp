@@ -105,7 +105,6 @@ import {
   eigenNaam,
   eigenTaal,
   linkPersoon,
-  MAILNIVEAUS,
   owner as ownerPerson,
   type Mailniveau,
 } from '../domein/people.ts';
@@ -3545,11 +3544,11 @@ ${invoer.beschrijving}</textarea>
     }
   });
 
-  const MAIL_LABELS: Record<Mailniveau, KopijSleutel> = {
-    alles: 'allMail',
-    dagmail: 'digestOnly',
-    'eigen-taken': 'ownRemindersOnly',
-  };
+  const MAIL_KEUZES: [Mailniveau, label: KopijSleutel, hint: KopijSleutel][] = [
+    ['alles', 'allMail', 'allMailHint'],
+    ['dagmail', 'digestOnly', 'digestOnlyHint'],
+    ['eigen-taken', 'ownRemindersOnly', 'ownRemindersHint'],
+  ];
   const mailSettings = (
     c: Context,
     me: Person,
@@ -3577,8 +3576,8 @@ ${invoer.beschrijving}</textarea>
           ${error ? html`<p class="fout" role="alert">${error}</p>` : ''}
           <fieldset class="keuze mailkeuze">
             <legend>${tekstVoor('campMail')}</legend>
-            ${MAILNIVEAUS.map(
-              (niveau) =>
+            ${MAIL_KEUZES.map(
+              ([niveau, label, hint]) =>
                 html`<label>
                   <input
                     type="radio"
@@ -3587,9 +3586,7 @@ ${invoer.beschrijving}</textarea>
                     ${prefs.niveau === niveau ? 'checked' : ''}
                     required
                   />
-                  <span>
-                    ${tekstVoor(MAIL_LABELS[niveau])}${niveau === 'alles' ? html`<small class="hint">${tekstVoor('allMailHint')}</small>` : ''}
-                  </span>
+                  <span> ${tekstVoor(label)}<small class="hint">${tekstVoor(hint)}</small> </span>
                 </label>`,
             )}
           </fieldset>

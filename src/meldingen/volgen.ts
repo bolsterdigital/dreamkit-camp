@@ -1,5 +1,5 @@
 // Volgen (SAM-60): a person's own choice whether they follow a task, so one mention or one
-// reaction is not mail for good. Who follows is weighed in meldingen.ts (taskFollowReasons):
+// reaction does not fill the inbox for good. Who follows is weighed in meldingen.ts (taskFollowReasons):
 // the choice wins over a reason from a reaction (commented, mentioned) and can add a project
 // member who sees the task. The assignee and the maker always follow: `uit` is refused them
 // (409), `aan` changes nothing for them.
@@ -17,7 +17,7 @@ import { conflict } from '../errors.ts';
 import { ownerId, taskFollowReasons, type VolgReden } from './meldingen.ts';
 
 export type VolgStand = {
-  /** Whether new reactions on this task reach this person (inbox and mail). */
+  /** Whether new reactions on this task reach this person's inbox. */
   volgt: boolean;
   /** Why, or null if not. */
   reden: VolgReden | null;

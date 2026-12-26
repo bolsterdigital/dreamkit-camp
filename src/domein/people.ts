@@ -123,9 +123,9 @@ export function createPerson(ctx: Ctx, input: { naam: string; email: string }): 
   try {
     const { lastInsertRowid } = run(
       ctx.db,
-      // nieuws_tot: the daily mail's news starts now, not with the history (meldingen.ts).
-      `INSERT INTO personen (naam, email, aangemaakt, gewijzigd, nieuws_tot, direct_tot)
-       SELECT ?, ?, ?, ?, laatste, laatste
+      // nieuws_tot: what the mail tells of the log starts now, not with the history (mailer.ts).
+      `INSERT INTO personen (naam, email, aangemaakt, gewijzigd, nieuws_tot)
+       SELECT ?, ?, ?, ?, laatste
        FROM (SELECT coalesce(max(id), 0) AS laatste FROM gebeurtenissen)`,
       input.naam,
       input.email,
@@ -224,12 +224,6 @@ export function patchPerson(ctx: Ctx, ref: number | string, patch: PersonPatch):
   }
   const current = findPerson(ctx.db, id);
   if (!wantsNews(person) || !wantsNews(current)) discardNews(ctx.db, id);
-  else if (changed.mailniveau === 'alles')
-    run(
-      ctx.db,
-      'UPDATE personen SET direct_tot = (SELECT coalesce(max(id), 0) FROM gebeurtenissen) WHERE id = ?',
-      id,
-    );
   logEvent(ctx, 'persoon.gewijzigd', { persoon_id: id }, changed);
   if (changed.afgemeld) reportUnsubscribe(ctx, id, false);
   else if (!current.afgemeld_op && typeof changed.snooze_tot === 'string') {
@@ -248,9 +242,7 @@ export const wantsNews = (person: Row) =>
 export function discardNews(db: Db, persoon: number): void {
   run(
     db,
-    `UPDATE personen SET
-      nieuws_tot = (SELECT coalesce(max(id), 0) FROM gebeurtenissen),
-      direct_tot = (SELECT coalesce(max(id), 0) FROM gebeurtenissen)
+    `UPDATE personen SET nieuws_tot = (SELECT coalesce(max(id), 0) FROM gebeurtenissen)
     WHERE id = ?`,
     persoon,
   );
@@ -266,12 +258,6 @@ export function discardNews(db: Db, persoon: number): void {
     WHERE mail_id IN (
       SELECT id FROM mails WHERE persoon_id = ? AND status = 'wachtrij' AND verzendclaim_tot IS NULL
     )`,
-    persoon,
-  );
-  run(
-    db,
-    `UPDATE mails SET status = 'overgeslagen', fout = 'nieuws uit'
-    WHERE persoon_id = ? AND status = 'wachtrij' AND soort = 'direct'`,
     persoon,
   );
 }

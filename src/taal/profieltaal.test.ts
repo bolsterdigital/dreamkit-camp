@@ -231,15 +231,15 @@ test('web, old signed links and mail retries read the current recipient profile'
     201,
   );
   const onderwerp = () =>
-    get(w.db, "SELECT onderwerp FROM mails WHERE persoon_id = ? AND soort = 'toegewezen'", w.id)
+    get(w.db, "SELECT onderwerp FROM mails WHERE persoon_id = ? AND soort = 'herinnering'", w.id)
       ?.onderwerp;
-  w.at('2026-12-03T09:10:00Z');
+  w.at('2026-12-04T07:00:00Z');
   mem.state.fail = true;
   await mailer.tick(w.now());
   assert.deepEqual(attempts.map((a) => a.to).sort(), ['ander@example.org', ontvanger.email]);
   assert.match(attempts.find((a) => a.to === ontvanger.email)!.text, /^Hallo /);
   assert.match(attempts.find((a) => a.to === 'ander@example.org')!.text, /^Hi /);
-  assert.equal(onderwerp(), 'Neue Aufgabe: Proeftaak');
+  assert.equal(onderwerp(), 'Für dich in Camp: Proeftaak');
   assert.equal(w.snapshot().subject, null);
 
   assert.equal((await w.importeer(w.now().toISOString(), 'it')).body.bijgewerkt, true);
@@ -258,7 +258,7 @@ test('web, old signed links and mail retries read the current recipient profile'
     await hasLang(await read(`/m/afmelden?t=${token}`, { cookie: other }), 'nl', 404);
   }
   mem.state.fail = false;
-  w.at('2026-12-03T09:12:00Z');
+  w.at('2026-12-04T07:02:00Z');
   await mailer.tick(w.now());
   assert.equal(attempts.length, 4);
   const it = mem.sent.find((mail) => mail.to.email === ontvanger.email)!;
@@ -284,17 +284,15 @@ const talen = [
   {
     claim: 'nl',
     lang: 'nl',
+    enkel: 'Voor je in Camp:',
+    meer: '3 punten voor je in Camp',
+    haast: 'Snel nodig:',
+    beantwoord: 'ligt nu bij',
+    antwoord: 'Geef antwoord',
     cta: 'Open in Camp',
     actie: 'Klaar melden',
     fout: /tekst:.*leeg/,
     onbekend: 'Niet gevonden',
-    enkel: 'Nieuwe taak:',
-    meer: '2 nieuwe taken voor je',
-    nieuws: 'Sinds de vorige mail',
-    herinnering: 'Herinnering:',
-    wijziging: 'deadline nu',
-    reactie: 'reageerde op',
-    heropend: 'heropende',
     week: 'Een week',
     pauze: 'Gepauzeerd',
     afmeld: 'Je bent afgemeld',
@@ -305,17 +303,15 @@ const talen = [
   {
     claim: 'en-GB',
     lang: 'en',
+    enkel: 'For you in Camp:',
+    meer: '3 items for you in Camp',
+    haast: 'Needed soon:',
+    beantwoord: 'is now with',
+    antwoord: 'Answer',
     cta: 'Open in Camp',
     actie: 'Mark as done',
     fout: /Edit your text and try again/,
     onbekend: 'Not found',
-    enkel: 'New task:',
-    meer: '2 new tasks for you',
-    nieuws: 'Since the last email',
-    herinnering: 'Reminder:',
-    wijziging: 'now due',
-    reactie: 'commented on',
-    heropend: 'reopened',
     week: 'One week',
     pauze: 'Paused',
     afmeld: 'You are unsubscribed',
@@ -326,17 +322,15 @@ const talen = [
   {
     claim: 'de-CH',
     lang: 'de',
+    enkel: 'Für dich in Camp:',
+    meer: '3 Punkte für dich in Camp',
+    haast: 'Bald nötig:',
+    beantwoord: 'liegt jetzt bei',
+    antwoord: 'Antworten',
     cta: 'In Camp öffnen',
     actie: 'Als erledigt melden',
     fout: /Passe den Text an/,
     onbekend: 'Nicht gefunden',
-    enkel: 'Neue Aufgabe:',
-    meer: '2 neue Aufgaben für dich',
-    nieuws: 'Seit der letzten E-Mail',
-    herinnering: 'Erinnerung:',
-    wijziging: 'neue Frist',
-    reactie: 'kommentiert',
-    heropend: 'wieder geöffnet',
     week: 'Eine Woche',
     pauze: 'Pausiert',
     afmeld: 'Du bist abgemeldet',
@@ -347,17 +341,15 @@ const talen = [
   {
     claim: 'it',
     lang: 'it',
+    enkel: 'Per te su Camp:',
+    meer: '3 punti per te su Camp',
+    haast: 'Serve presto:',
+    beantwoord: 'ora spetta a',
+    antwoord: 'Rispondi',
     cta: 'Apri in Camp',
     actie: 'Segna come svolta',
     fout: /Modifica il testo/,
     onbekend: 'Pagina non trovata',
-    enkel: 'Nuova attività:',
-    meer: '2 nuove attività per te',
-    nieuws: 'Dall’ultima email',
-    herinnering: 'Promemoria:',
-    wijziging: 'nuova scadenza',
-    reactie: 'ha commentato',
-    heropend: 'ha riaperto',
     week: 'Una settimana',
     pauze: 'In pausa',
     afmeld: 'Hai disattivato le email',
@@ -373,7 +365,7 @@ for (const k of talen) {
     const aanmaken = (titel: string, deadline?: string) =>
       w.owner('POST', '/v1/taken', { project: 'a', titel, toegewezen_aan: w.id, deadline });
     // The participant already has a Camp account and task when the Dreamkit ID profile is read.
-    const taak = await aanmaken('Bron <titel>', '2026-12-05');
+    const taak = await aanmaken('Bron <titel>', '2026-12-15');
     assert.equal(taak.status, 201);
     const { session } = await w.login({ ...ontvanger, locale: k.claim });
     assert.ok(session);
@@ -433,7 +425,7 @@ for (const k of talen) {
     const taakHtml = await read(web, 200, session);
     assert.ok(taakHtml.includes(k.actie));
     assert.ok(taakHtml.includes('Bron &lt;titel&gt;'));
-    assert.ok(taakHtml.includes('datetime="2026-12-05"'));
+    assert.ok(taakHtml.includes('datetime="2026-12-15"'));
     assert.ok(taakHtml.includes(k.maand));
     const ongeldigeReactie = await read(web + '/reacties', 422, session, { tekst: '  ' });
     assert.match(ongeldigeReactie, k.fout);
@@ -464,42 +456,37 @@ for (const k of talen) {
       assert.equal(mail.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
       return mail;
     };
-    await tick('2026-12-03T09:10:00Z');
+    await tick('2026-12-04T07:00:00Z');
     const eerste = laatsteMail();
     assert.equal(eerste.subject, `${k.enkel} Bron <titel>`);
     assert.ok(eerste.text.includes(k.maand));
+    assert.ok(eerste.text.includes(`\n${k.cta}: ${PUBLIC_URL}/t/`));
+    assert.ok(eerste.html.includes(`>${k.cta}</a>`));
     assert.ok(eerste.html.includes('Bron &lt;titel&gt;'));
+    const vraag = await w.owner('POST', '/v1/taken', {
+      project: 'a',
+      titel: 'Vraagtaak',
+      vraag: 'Bron <vraag>',
+      toegewezen_aan: w.id,
+      deadline: '2026-12-07',
+    });
+    await tick('2026-12-04T09:20:00Z');
+    const haast = laatsteMail();
+    assert.equal(haast.subject, `${k.haast} Bron <vraag>`);
+    assert.ok(haast.text.includes(`\n${k.antwoord}: ${PUBLIC_URL}/t/${vraag.body.id}`));
+    assert.ok(haast.html.includes(`>${k.antwoord}</a>`));
     await aanmaken('Tweede taak');
     await aanmaken('Derde taak');
-    await tick('2026-12-03T09:20:00Z');
-    assert.equal(laatsteMail().subject, k.meer);
-
-    assert.equal(
-      (await w.owner('POST', api + '/reacties', { tekst: 'Bron <reactie>' })).status,
-      201,
+    const antwoord = await w.as({ cookie: session })(
+      'POST',
+      `/v1/taken/${vraag.body.id}/reacties`,
+      { tekst: 'Zo.' },
     );
-    await tick('2026-12-03T10:00:00Z');
-    const reactie = laatsteMail();
-    assert.ok(reactie.subject.includes(k.reactie));
-    assert.ok(reactie.text.includes('Bron <reactie>'));
-    assert.ok(reactie.html.includes('Bron &lt;reactie&gt;'));
-    assert.equal((await w.owner('POST', api + '/afronden', {})).status, 200);
-    assert.equal(
-      (await w.owner('POST', api + '/heropenen', { tekst: 'Bron heropening' })).status,
-      200,
-    );
-    await tick('2026-12-03T10:10:00Z');
-    assert.ok(laatsteMail().subject.includes(k.heropend));
-    assert.equal((await w.owner('PATCH', api, { deadline: '2026-12-04' })).status, 200);
-    await tick('2026-12-04T07:00:00Z');
-    const dagmail = laatsteMail();
-    assert.ok(dagmail.subject.startsWith(k.herinnering));
-    assert.ok(dagmail.text.includes(k.nieuws) && dagmail.text.includes(k.wijziging));
-    assert.ok(dagmail.html.includes(k.nieuws) && dagmail.html.includes(k.wijziging));
-    assert.ok(dagmail.text.includes(k.maand));
-    assert.ok(dagmail.text.includes(`\n${k.cta}: ${PUBLIC_URL}/t/`));
-    assert.ok(dagmail.html.includes(`>${k.cta}</a>`));
-    assert.ok(dagmail.html.includes('<strong>Bron &lt;titel&gt;</strong>'));
+    assert.equal(antwoord.status, 201);
+    await tick('2026-12-07T07:00:00Z');
+    const bericht = laatsteMail();
+    assert.equal(bericht.subject, k.meer);
+    assert.ok(bericht.text.includes(k.beantwoord) && bericht.html.includes(k.beantwoord));
 
     const afmeld = new URL(eerste.headers['List-Unsubscribe']!.slice(1, -1));
     const afmeldPad = afmeld.pathname + afmeld.search;

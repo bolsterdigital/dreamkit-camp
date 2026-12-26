@@ -44,7 +44,7 @@ async function world() {
 const reactieCount = (t: Awaited<ReturnType<typeof world>>) =>
   all(t.db, 'SELECT id FROM reacties WHERE taak_id = ?', t.ids.taakA).length;
 
-test('a mentioned deelnemer who is not assigned gets an inbox item and a direct mail', async () => {
+test('a mentioned deelnemer who is not assigned gets an inbox item and a line in the message', async () => {
   const t = await world();
   const names = await t.asDeelnemerA('GET', `${t.task}/vermeldingen?q=coll`);
   assert.equal(names.status, 200);
@@ -67,23 +67,22 @@ test('a mentioned deelnemer who is not assigned gets an inbox item and a direct 
   const opened = await t.asCollega('POST', `/v1/mijn-meldingen/${inbox.items[0].id}/open`, {});
   assert.equal(opened.body.url, `/t/${t.ids.taakA}#reactie-${reactie.id}`);
 
-  // Direct mail under the ordinary rules: after five quiet minutes, one mail.
-  await t.tick('03T10:04:59');
-  assert.equal(t.received('collega-a@example.org').length, 0);
+  // The message of the next working day says so, in one line.
   await t.tick('03T10:05:00');
+  assert.equal(t.received('collega-a@example.org').length, 0);
+  await t.tick('04T07:00:00');
   const [mail, ...rest] = t.received('collega-a@example.org');
   assert.equal(rest.length, 0);
   assert.equal(mail!.subject, 'Deelnemer A vermeldde je bij "Taak voor deelnemer A"');
-  assert.match(mail!.text, /@Collega A kun jij hier naar kijken\?/);
   assert.match(mail!.text, new RegExp(`${PUBLIC_URL}/t/${t.ids.taakA}`));
 
-  // From now on Collega A follows the task, like anyone who commented on it.
-  t.at('03T11:00:00');
+  // From now on Collega A follows it, like anyone who commented on it: a later comment is in
+  // the inbox, and no reason for a mail.
+  t.at('04T11:00:00');
   await t.asBeheerderA('POST', `${t.task}/reacties`, { tekst: 'Een vervolg.' });
-  await t.tick('03T11:05:00');
-  const later = t.received('collega-a@example.org');
-  assert.equal(later.length, 2);
-  assert.equal(later[1]!.subject, 'Beheerder A reageerde op "Taak voor deelnemer A"');
+  assert.equal((await t.asCollega('GET', '/v1/mijn-meldingen')).body.items.length, 2);
+  await t.tick('07T07:00:00');
+  assert.equal(t.received('collega-a@example.org').length, 1);
 });
 
 test('a mention respects the mail settings of who is mentioned', async () => {
@@ -297,7 +296,7 @@ test('a concept mentions nobody, also not once it is placed', async () => {
 const paginaReacties = (t: Awaited<ReturnType<typeof world>>) =>
   all(t.db, 'SELECT id FROM reacties WHERE pagina_id = ?', t.ids.gepubliceerdA).length;
 
-test('a mentioned member who does not follow the page gets an inbox item and a direct mail', async () => {
+test('a mentioned member who does not follow the page gets an inbox item and a line in the message', async () => {
   const t = await world();
   const page = `/v1/paginas/${t.ids.gepubliceerdA}`;
   // Before the mention Collega A does not follow the page: a reaction does not reach them.
@@ -328,23 +327,22 @@ test('a mentioned member who does not follow the page gets an inbox item and a d
   const opened = await t.asCollega('POST', `/v1/mijn-meldingen/${inbox.items[0].id}/open`, {});
   assert.equal(opened.body.url, `/b/${t.ids.gepubliceerdA}#reactie-${reactie.id}`);
 
-  // Direct mail under the ordinary rules: after five quiet minutes, one mail.
-  await t.tick('03T10:04:59');
-  assert.equal(t.received('collega-a@example.org').length, 0);
+  // The message of the next working day says so, in one line.
   await t.tick('03T10:05:00');
+  assert.equal(t.received('collega-a@example.org').length, 0);
+  await t.tick('04T07:00:00');
   const [mail, ...rest] = t.received('collega-a@example.org');
   assert.equal(rest.length, 0);
   assert.equal(mail!.subject, 'Deelnemer A vermeldde je bij "Gepubliceerd in A"');
-  assert.match(mail!.text, /@Collega A wat vind jij\?/);
   assert.match(mail!.text, new RegExp(`${PUBLIC_URL}/b/${t.ids.gepubliceerdA}`));
 
-  // From now on Collega A follows the page, like anyone who commented on it.
-  t.at('03T11:00:00');
+  // From now on Collega A follows it, like anyone who commented on it: a later comment is in
+  // the inbox, and no reason for a mail.
+  t.at('04T11:00:00');
   await t.asBeheerderA('POST', `${page}/reacties`, { tekst: 'Een vervolg.' });
-  await t.tick('03T11:05:00');
-  const later = t.received('collega-a@example.org');
-  assert.equal(later.length, 2);
-  assert.equal(later[1]!.subject, 'Beheerder A reageerde op "Gepubliceerd in A"');
+  assert.equal((await t.asCollega('GET', '/v1/mijn-meldingen')).body.items.length, 2);
+  await t.tick('07T07:00:00');
+  assert.equal(t.received('collega-a@example.org').length, 1);
 });
 
 test('under a page nobody outside the project can be found or mentioned, and nothing is written', async () => {

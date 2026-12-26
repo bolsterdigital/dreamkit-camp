@@ -253,8 +253,10 @@ test('the mailer and inbox get a new page mention only after explicit publicatio
     linkSecret: 'proef',
     quietMinutes: 5,
   });
+  // Each round is the message of the next working day.
+  let dag = 3;
   const tick = async () => {
-    t.at(new Date(+t.now() + 6 * 60_000).toISOString());
+    t.at(`2026-12-${String(++dag === 5 ? (dag = 7) : dag).padStart(2, '0')}T07:00:00Z`);
     await mailer.tick(t.now());
   };
   await tick();

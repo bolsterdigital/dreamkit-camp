@@ -65,16 +65,14 @@ async function world() {
   };
 }
 
-/** A reaction by the beheerder at `time`, and the mailer run five minutes later. */
+/** A reaction by the beheerder at `time`. */
 async function reactieVanBeheerder(t: World, time: string, tekst: string) {
   t.at(`03T${time}`);
   const res = await t.asBeheerderA('POST', `${t.task}/reacties`, { tekst });
   assert.equal(res.status, 201);
-  const [h, m] = time.split(':').map(Number);
-  await t.tick(`03T${String(h).padStart(2, '0')}:${String(m! + 5).padStart(2, '0')}:00`);
 }
 
-test('after a mention: off means no inbox item and no mail for a later reaction; on again, both', async () => {
+test('after a mention: off means no inbox item for a later reaction; on again, it does', async () => {
   const t = await world();
   assert.deepEqual(await t.stand(), { volgt: false, reden: null, vast: false });
 
@@ -83,8 +81,6 @@ test('after a mention: off means no inbox item and no mail for a later reaction;
     tekst: '@Collega A kijk even mee',
     vermeldingen: [t.collega.id],
   });
-  await t.tick('03T10:05:00');
-  assert.equal(t.mails('collega-a@example.org').length, 1);
   assert.equal((await t.inbox()).items.length, 1);
   assert.deepEqual(await t.stand(), { volgt: true, reden: 'vermelding', vast: false });
 
@@ -99,15 +95,11 @@ test('after a mention: off means no inbox item and no mail for a later reaction;
   assert.equal(all(t.db, 'SELECT 1 FROM taakvolgen').length, 1);
 
   await reactieVanBeheerder(t, '11:00:00', 'Een vervolg dat Collega A niet hoort.');
-  assert.equal(t.mails('collega-a@example.org').length, 1);
   assert.equal((await t.inbox()).items.length, 1);
 
   const aan = await t.volgen(true);
   assert.deepEqual(aan.body.volgen, { volgt: true, reden: 'gekozen', vast: false });
   await reactieVanBeheerder(t, '12:00:00', 'En dit hoort Collega A weer.');
-  const later = t.mails('collega-a@example.org');
-  assert.equal(later.length, 2);
-  assert.equal(later[1]!.subject, 'Beheerder A reageerde op "Taak voor deelnemer A"');
   const items = (await t.inbox()).items;
   assert.equal(items.length, 2);
   assert.equal(items[0].soort, 'taak.reactie');
@@ -121,7 +113,6 @@ test('after an own reaction: off holds, until they comment again or are mentione
   assert.equal((await t.volgen(false)).status, 200);
 
   await reactieVanBeheerder(t, '11:00:00', 'Een antwoord dat Collega A niet hoort.');
-  assert.equal(t.mails('collega-a@example.org').length, 0);
   assert.equal((await t.inbox()).items.length, 0);
 
   // Commenting again is a new reason: they follow again and hear the next one.
@@ -129,7 +120,6 @@ test('after an own reaction: off holds, until they comment again or are mentione
   await t.asCollega('POST', `${t.task}/reacties`, { tekst: 'Nog een vraag.' });
   assert.deepEqual(await t.stand(), { volgt: true, reden: 'reactie', vast: false });
   await reactieVanBeheerder(t, '13:00:00', 'Dit hoort Collega A.');
-  assert.equal(t.mails('collega-a@example.org').length, 1);
   assert.equal((await t.inbox()).items.length, 1);
 
   // Off again; a new mention is a new reason too, and the mention itself reaches them.
@@ -163,7 +153,6 @@ test('a project member who did not follow can choose to; the choice is theirs al
   assert.deepEqual(asBeheerder.volgen, { volgt: false, reden: null, vast: false });
 
   await reactieVanBeheerder(t, '11:00:00', 'Voor wie volgt.');
-  assert.equal(t.mails('collega-a@example.org').length, 1);
   assert.equal((await t.inbox()).items.length, 1);
 });
 

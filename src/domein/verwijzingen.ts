@@ -9,19 +9,21 @@
 // another project's, so a reference is no existence oracle.
 
 import { get, type Db } from '../opslag/db.ts';
+import { TEXT_MAX } from '../api/bodies.ts';
 import {
   adresVan,
-  definitieTokens,
-  verwijzingTokens,
+  leesTekst,
   type Definitie,
+  type TekstLezing,
   type VerwijzingToken,
 } from '../blocks/markdown.ts';
-import { bronKaart, genormaliseerd, lui, type Plek } from '../blocks/plek.ts';
+import { bronKaart, genormaliseerd, lui, stukkenKaart, type Plek } from '../blocks/plek.ts';
 import {
   doelVan,
   leesbareVerwijzingen,
   plaatshouder,
   vervangPlaatshouders,
+  type Leesbudget,
   type Verwijzing,
   type Zicht,
 } from '../blocks/verwijzing.ts';
@@ -38,9 +40,11 @@ export function zichtVan(
   basis: string,
   lezer: number | null,
   rolIn: Rolvraag = (project) => rolVan(db, lezer, project),
+  budget: Leesbudget = leesbudget(),
 ): Zicht {
   return {
     basis,
+    budget,
     leest: ({ soort, id }) => {
       const row = get(
         db,
@@ -69,6 +73,8 @@ function rolVan(db: Db, persoon: number | null, project: number) {
 
 /** For a text whose hidden reference cannot be located in the source: nothing of it goes out. */
 const ACHTERGEHOUDEN = '(tekst met een niet-beschikbare verwijzing)';
+/** For a text beyond the budget of its answer. Said before it is read, so it tells nothing. */
+const NIET_GETOOND = '(tekst niet getoond: hier staat te veel tekst bij elkaar)';
 /** Without one of these there is no link or definition with an address of its own. */
 const HEEFT_ADRES = /\][(:]/;
 const TEKEN = /[0-9a-f]|&#?\w{1,31};/.source;
@@ -87,8 +93,18 @@ const mogelijk = (source: string) => HEEFT_ADRES.test(source) && HEEFT_ID.test(s
  * all the searching below. Above it a text with a hidden reference is withheld without a search.
  */
 export const MAX_HAKEN = 2000;
-/** A long title comes back for each placeholder, so a restored text can outgrow what was sent. */
-export const MAX_HERSTELD = 200_000;
+/**
+ * A long title comes back for each placeholder, so a restored text can outgrow what was sent.
+ * What is stored that way is read as often as any other text, and gets no more room.
+ */
+export const MAX_HERSTELD = TEXT_MAX;
+/**
+ * What the texts with a possible reference in one answer may count together, in characters
+ * (SAM-138). The parser has no bound of its own, and nobody else is served while it reads. The
+ * largest answer in production held 87,000 (26 December 2026).
+ */
+export const LEESBUDGET = 4 * TEXT_MAX;
+export const leesbudget = (): Leesbudget => ({ over: LEESBUDGET });
 const teVeelHaken = (source: string) => {
   let aantal = 0;
   for (const _ of source.matchAll(/[[\]]/g)) if (++aantal > MAX_HAKEN) return true;
@@ -109,22 +125,20 @@ const VORM = /(?<!\\)\\+\||(?:\r\n?|\n)[ \t>]*/g;
  */
 const gelijkvormig = (s: string) => s.replace(VORM, (deel) => (deel.endsWith('|') ? '|' : '\n'));
 
-/** A source in that shape, with for each character its place in the source. */
+/** A source in that shape, and the place in the source of a character in it. */
 function inVorm(source: string) {
   const tekst = genormaliseerd(source);
   const terug = bronKaart(source);
-  const plek: number[] = [];
-  let tot = 0;
-  const neem = (eind: number) => {
-    while (tot < eind) plek.push(terug(tot++)!);
-  };
+  const kaart = stukkenKaart();
+  let weg = 0;
   for (const { 0: deel, index } of tekst.matchAll(VORM)) {
-    neem(index);
-    plek.push(terug(deel.endsWith('|') ? index + deel.length - 1 : index)!);
-    tot = index + deel.length;
+    if (deel.length === 1) continue;
+    // Of the backslashes the pipe stays, of a line break with its marks the break.
+    if (deel.endsWith('|')) kaart.vanaf(index - weg, index + deel.length - 1);
+    else kaart.vanaf(index - weg + 1, index + deel.length);
+    weg += deel.length - 1;
   }
-  neem(tekst.length);
-  return { vorm: gelijkvormig(tekst), plek };
+  return { vorm: gelijkvormig(tekst), plek: (index: number) => terug(kaart.plek(index))! };
 }
 
 /** Where the text of a link or image can start. */
@@ -180,22 +194,37 @@ function dichtVoor(zicht: Zicht) {
 /** Per shape of a hidden reference its target. */
 type Verborgen = Map<string, Verwijzing>;
 
+/** The ways a text is read; one when a page reads it like a comment. */
+const WIJZEN = ['reactie', 'pagina'] as const;
+const wijzenVan = (...lezingen: TekstLezing[]) =>
+  lezingen.some(({ reactie, pagina }) => reactie !== pagina) ? WIJZEN : WIJZEN.slice(0, 1);
+
+/** Reads each text once, for work that comes back to it. */
+function onthoudLezing() {
+  const gelezen = new Map<string, TekstLezing>();
+  return (source: string) => {
+    const lezing = gelezen.get(source) ?? leesTekst(source);
+    gelezen.set(source, lezing);
+    return lezing;
+  };
+}
+
 /**
  * The references in a text, and the hidden ones among them. A comment and a page read a text
- * differently, and a link for either of them is one to mask: one reading each. `botst` when the
- * shape of a hidden one is also read with another target, so that a copy in the source does not
- * say which of them it is.
+ * differently, and a link for either of them is one to mask. `botst` when the shape of a hidden
+ * one is also read with another target, so that a copy in the source does not say which of them
+ * it is.
  */
-function lees(
-  source: string,
+function weeg(
+  lezing: TekstLezing,
   basis: string,
   dicht: (href: string) => Verwijzing | undefined,
   eigen: Vorm['eigen'],
 ) {
   const doelen = new Map<string, Set<string>>();
   const verborgen: Verborgen = new Map();
-  const lezingen = [false, true].map((alsPagina) =>
-    verwijzingTokens(source, alsPagina).map((token) => {
+  const tokens = wijzenVan(lezing).flatMap((wijze) =>
+    lezing[wijze].map((token) => {
       const doel = doelVan(token.href, basis);
       const raw = gelijkvormig(token.raw);
       doelen.set(raw, (doelen.get(raw) ?? new Set()).add(doel ? pad(doel) : token.href));
@@ -210,7 +239,7 @@ function lees(
       return doel !== undefined && (van.size > 1 || !van.has(pad(doel)));
     }),
   );
-  return { lezingen, verborgen, botst };
+  return { tokens, verborgen, botst };
 }
 
 const pad = ({ soort, id }: Verwijzing) => `/${soort}/${id}`;
@@ -339,7 +368,7 @@ function teVervangen(
     });
     const raw = definitie ?? zoekLink(vorm, index)[0];
     if (raw === undefined) continue;
-    const hier = { van: plek[index]!, tot: plek[index + raw.length - 1]! + 1 };
+    const hier = { van: plek(index), tot: plek(index + raw.length - 1) + 1 };
     if (definitie) stukken.push({ ...(eigenRegels(source, hier) ?? hier), kopie: true });
     else stukken.push({ ...hier, doel: verborgen.get(raw)!, kopie: true });
   }
@@ -408,25 +437,31 @@ function blijftGelezen(stukken: Stuk[], schuif: number[]) {
   };
 }
 
-function maskeer(source: string, zicht: Zicht, { schrijf, eigen } = GEWOON): Gemaskeerd {
+function maskeer(
+  source: string,
+  zicht: Zicht,
+  { schrijf, eigen } = GEWOON,
+  lees = leesTekst,
+): Gemaskeerd {
   const originelen: Origineel[] = [];
   if (!mogelijk(source)) return { tekst: source, originelen, bronnen: [] };
   const dicht = dichtVoor(zicht);
+  const lezing = lees(source);
   if (teVeelHaken(source)) {
     const verborgen =
-      [false, true].some((alsPagina) =>
-        verwijzingTokens(source, alsPagina).some(({ href, raw }) => {
+      wijzenVan(lezing).some((wijze) =>
+        lezing[wijze].some(({ href, raw }) => {
           const doel = dicht(href);
           return doel && !eigen(raw, doel);
         }),
-      ) || definitieTokens(source).some(({ href }) => dicht(href));
+      ) || lezing.definities.some(({ href }) => dicht(href));
     return { tekst: verborgen ? ACHTERGEHOUDEN : source, originelen, bronnen: [] };
   }
-  const { lezingen, verborgen, botst } = lees(source, zicht.basis, dicht, eigen);
+  const { tokens, verborgen, botst } = weeg(lezing, zicht.basis, dicht, eigen);
   // `[label]: /b/<id> "title"` names the target of a reference-style link; the link itself
   // becomes an inline placeholder, so the definition only still holds the title. The parser
   // says what is one, also where no link uses it.
-  const gelezen = definitieTokens(source).map((token) => ({ token, dicht: dicht(token.href) }));
+  const gelezen = lezing.definities.map((token) => ({ token, dicht: dicht(token.href) }));
   if (!verborgen.size && !gelezen.some((definitie) => definitie.dicht))
     return { tekst: source, originelen, bronnen: [] };
   const bronnen = [...verborgen].flatMap(([raw, doel]): Bron[] => {
@@ -442,7 +477,7 @@ function maskeer(source: string, zicht: Zicht, { schrijf, eigen } = GEWOON): Gem
   const definities = gelezen.map(({ token, dicht }) => ({ ...metPlek(token), dicht }));
   const stukken = botst
     ? undefined
-    : teVervangen(source, lezingen.flat(), definities, verborgen, zicht.basis);
+    : teVervangen(source, tokens, definities, verborgen, zicht.basis);
   if (!stukken) return achtergehouden;
 
   const { tekst, schuif } = vervang(source, stukken, (doel, bron) => {
@@ -450,17 +485,14 @@ function maskeer(source: string, zicht: Zicht, { schrijf, eigen } = GEWOON): Gem
     return schrijf(doel);
   });
   const blijft = blijftGelezen(stukken, schuif);
+  const na = lees(tekst);
   const klopt =
-    [false, true].every((alsPagina, i) =>
-      blijft(
-        lezingen[i]!.map(({ token }) => metPlek(token)),
-        verwijzingTokens(tekst, alsPagina).map(metPlek),
-        ({ href, raw }) => {
-          const doel = doelVan(href, zicht.basis);
-          return !!doel && eigen(raw, doel);
-        },
-      ),
-    ) && blijft(definities, definitieTokens(tekst).map(metPlek), () => false);
+    wijzenVan(lezing, na).every((wijze) =>
+      blijft(lezing[wijze].map(metPlek), na[wijze].map(metPlek), ({ href, raw }) => {
+        const doel = doelVan(href, zicht.basis);
+        return !!doel && eigen(raw, doel);
+      }),
+    ) && blijft(definities, na.definities.map(metPlek), () => false);
   return klopt ? { tekst, originelen, bronnen } : achtergehouden;
 }
 
@@ -470,7 +502,7 @@ function maskeer(source: string, zicht: Zicht, { schrijf, eigen } = GEWOON): Gem
  * the writer, by the same link elsewhere or by a longer hidden one around it, and not for
  * somebody else. So each place where one stands has to be read as a link to its target.
  */
-function heeftKopie(source: string, bronnen: Bron[], basis: string): boolean {
+function heeftKopie(source: string, bronnen: Bron[], basis: string, lees = leesTekst): boolean {
   const perRaw = new Map<string, Bron[]>();
   for (const bron of bronnen) perRaw.set(bron.raw, [...(perRaw.get(bron.raw) ?? []), bron]);
   const zoek = zoeker(perRaw.keys());
@@ -478,15 +510,16 @@ function heeftKopie(source: string, bronnen: Bron[], basis: string): boolean {
   /** Whether this text has its address in it, however that is written. */
   const metAdres = (raw: string, naar: string) =>
     raw.includes(naar) ||
-    verwijzingTokens(raw).some((token) => {
+    leesTekst(raw).reactie.some((token) => {
       const doel = token.raw === raw && doelVan(token.href, basis);
       return doel && pad(doel) === naar;
     });
   // By target and end: `[a](…)` is also read where `![a](…)` is.
   const links = lui(() => {
     const begin = new Map<string, number>();
-    for (const alsPagina of [false, true])
-      for (const token of verwijzingTokens(source, alsPagina)) {
+    const lezing = lees(source);
+    for (const wijze of wijzenVan(lezing))
+      for (const token of lezing[wijze]) {
         const doel = doelVan(token.href, basis);
         const hier = doel && token.plek();
         if (!hier) continue;
@@ -503,13 +536,23 @@ function heeftKopie(source: string, bronnen: Bron[], basis: string): boolean {
         // Not a link without its definition. The inline form of the same label is.
         if (los || !metAdres(raw, naar)) {
           if (!vorm.startsWith(`(${naar})`, eind)) return true;
-        } else if (!(links().get(`${naar} ${plek[eind - 1]! + 1}`)! <= plek[index]!)) return true;
+        } else if (!(links().get(`${naar} ${plek(eind - 1) + 1}`)! <= plek(index))) return true;
       }
   return false;
 }
 
-/** A text as this reader may see it. */
-export const maskeerVerwijzingen = (source: string, zicht: Zicht) => maskeer(source, zicht).tekst;
+/**
+ * A text as this reader may see it. One that no longer fits the budget of the answer is not
+ * read, whatever is in it; a shorter one after it still can be.
+ */
+export function maskeerVerwijzingen(source: string, zicht: Zicht): string {
+  const { budget } = zicht;
+  if (budget && mogelijk(source)) {
+    if (source.length > budget.over) return NIET_GETOOND;
+    budget.over -= source.length;
+  }
+  return maskeer(source, zicht).tekst;
+}
 
 /** The start of a comment. Cut after masking: half a link no longer says where it points. */
 export const fragment = (tekst: string, zicht: Zicht | undefined, max = 160) =>
@@ -523,18 +566,34 @@ export const zonderVerborgen = (source: string, zicht: Zicht, label: string) =>
  * A text this writer edited, with the references they could not see as `oud` holds them: their
  * order counts per target, and a reference copied more often repeats the last one. An edit that
  * would show the writer a title is refused.
+ *
+ * A text withheld from this writer takes no edit, or a link to an unknown id could lock it for
+ * everybody: the eigenaar may replace it as a whole (SAM-139). They lose with it a reference
+ * they cannot see, so only a caller that logs that, with `vervangen`, can let them.
  */
 export function herstelVerwijzingen<T extends string | null | undefined>(
   nieuw: T,
   oud: string,
   zicht: Zicht | undefined,
+  vervangen?: () => void,
 ): T {
   if (typeof nieuw !== 'string' || !zicht || nieuw === oud) return nieuw;
-  const { tekst, originelen, bronnen } = maskeer(oud, zicht);
+  if (nieuw.includes(NIET_GETOOND) && !oud.includes(NIET_GETOOND))
+    throw invalid('deze tekst is niet getoond, dus je kunt haar hier niet wijzigen');
+  const lees = onthoudLezing();
+  const { tekst, originelen, bronnen } = maskeer(oud, zicht, GEWOON, lees);
   if (tekst === oud) return nieuw;
   if (nieuw === tekst) return oud as T & string;
-  if (tekst === ACHTERGEHOUDEN)
-    throw invalid('deze tekst bevat een verwijzing die je niet kunt zien; vraag de beheerder');
+  if (tekst === ACHTERGEHOUDEN) {
+    if (!zicht.eigenaar || !vervangen)
+      throw invalid('deze tekst bevat een verwijzing die je niet kunt zien; vraag de beheerder');
+    if (nieuw.includes(ACHTERGEHOUDEN))
+      throw invalid(
+        'deze tekst is voor jou achtergehouden; je kunt haar alleen in haar geheel vervangen',
+      );
+    vervangen();
+    return nieuw;
+  }
   const perDoel = new Map<string, Origineel[]>();
   for (const origineel of originelen) {
     const hier = perDoel.get(pad(origineel));
@@ -564,16 +623,16 @@ export function herstelVerwijzingen<T extends string | null | undefined>(
   // more than what they sent. The restored text is read again: a title can break the link its
   // placeholder was (after a bare address, over two lines), and then it would be a copy, which
   // somebody who may open more or less than this writer could read.
-  const alsLink = verwijzingTokens(nieuw).filter(({ href, raw }) => {
+  const alsLink = lees(nieuw).reactie.filter(({ href, raw }) => {
     const doel = doelVan(href);
     return doel && raw === plaatshouder(doel) && perDoel.has(pad(doel));
   }).length;
-  const gezien = maskeer(hersteld, zicht);
+  const gezien = maskeer(hersteld, zicht, GEWOON, lees);
   if (
     alsLink !== teruggezet ||
-    heeftKopie(hersteld, bronnen, zicht.basis) ||
+    heeftKopie(hersteld, bronnen, zicht.basis, lees) ||
     gezien.tekst === ACHTERGEHOUDEN ||
-    gezien.tekst !== maskeerVerwijzingen(nieuw, zicht)
+    gezien.tekst !== maskeer(nieuw, zicht, GEWOON, lees).tekst
   )
     throw invalid(
       'een niet-beschikbare verwijzing kan alleen als gewone link blijven staan; zet haar terug of haal haar weg',
@@ -590,16 +649,18 @@ export function herstelVerwijzingen<T extends string | null | undefined>(
  */
 export function zonderTitels(source: string, basis: string) {
   const niemand: Zicht = { basis, leest: () => false };
+  const lees = onthoudLezing();
   // The placeholder has a space and `@REF1` has none, which can read differently.
-  if (maskeerVerwijzingen(source, niemand) === ACHTERGEHOUDEN) return undefined;
+  if (maskeer(source, niemand, GEWOON, lees).tekst === ACHTERGEHOUDEN) return undefined;
   const refs: string[] = [];
-  const { tekst, originelen, bronnen } = maskeer(source, niemand, {
+  const alsRef: Vorm = {
     schrijf: ({ soort, id }) => {
       refs.push(`[@REF${refs.length + 1}](/${soort}/${id})`);
       return refs.at(-1)!;
     },
     eigen: (raw) => refs.includes(raw),
-  });
+  };
+  const { tekst, originelen, bronnen } = maskeer(source, niemand, alsRef, lees);
   // Filled in without the text around it, so there each has to be a link too, with no copy of
   // another inside. Over two lines of a quote it is not a link by itself, on one line it is.
   const opEenRegel = (bron: string) => bron.replace(/\\?\s*(?:\r\n?|\n)[ \t>]*/g, ' ');
@@ -629,16 +690,25 @@ export function zonderTitels(source: string, basis: string) {
   };
 }
 
-/** Every text in an answer as this reader may see it; a title is no Markdown and stays. */
-export function maskeerAntwoord(value: unknown, zicht: Zicht, sleutel?: string): unknown {
-  if (typeof value === 'string')
-    return sleutel === 'titel' ? value : maskeerVerwijzingen(value, zicht);
-  if (Array.isArray(value)) return value.map((item) => maskeerAntwoord(item, zicht, sleutel));
-  if (value && typeof value === 'object')
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, maskeerAntwoord(item, zicht, key)]),
-    );
-  return value;
+/**
+ * Every text in an answer as this reader may see it; a title is no Markdown and stays. The log of
+ * a task holds a text once as what it became and once as what it was: that is one reading.
+ */
+export function maskeerAntwoord(antwoord: unknown, zicht: Zicht): unknown {
+  const gemaskeerd = new Map<string, string>();
+  const loop = (value: unknown, sleutel?: string): unknown => {
+    if (typeof value === 'string') {
+      if (sleutel === 'titel') return value;
+      const tekst = gemaskeerd.get(value) ?? maskeerVerwijzingen(value, zicht);
+      gemaskeerd.set(value, tekst);
+      return tekst;
+    }
+    if (Array.isArray(value)) return value.map((item) => loop(item, sleutel));
+    if (value && typeof value === 'object')
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, loop(item, key)]));
+    return value;
+  };
+  return loop(antwoord);
 }
 
 /** A JSON answer of the API for this reader. Everything that leaves a route passes here. */

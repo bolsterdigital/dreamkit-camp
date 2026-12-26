@@ -1,6 +1,6 @@
 import { all, get, run, type Db } from '../opslag/db.ts';
 import { conflict, forbidden, notFound } from '../errors.ts';
-import { logEvent, type Ctx } from './events.ts';
+import { logEvent, logVervangen, type Ctx } from './events.ts';
 import { metReactieAfbeeldingen } from '../opslag/afbeeldingen.ts';
 import { herstelVerwijzingen } from './verwijzingen.ts';
 import { checkMentions, saveMentions } from './reactievermeldingen.ts';
@@ -92,24 +92,25 @@ export function veranderReactie(
     ctx.now,
   );
   const actie = tekst === null ? 'ingetrokken' : 'bewerkt';
+  const vervangen: string[] = [];
   const bewaar = () =>
     run(
       ctx.db,
       `UPDATE reacties SET tekst = ?, ${actie} = ? WHERE id = ?`,
-      herstelVerwijzingen(tekst, String(row.tekst), ctx.zicht) ?? '',
+      herstelVerwijzingen(tekst, String(row.tekst), ctx.zicht, () => vervangen.push('reactie')) ??
+        '',
       ctx.now,
       reactie,
     );
   if (page) bewaar();
   else metBeurt(ctx, id, bewaar);
-  logEvent(
-    ctx,
-    `${page ? 'pagina' : 'taak'}.reactie_${actie}`,
-    {
-      project_id: Number(target.project_id),
-      pagina_id: page ? id : (target.pagina_id as string | null),
-      taak_id: page ? null : id,
-    },
-    { reactie: Number(reactie) },
-  );
+  const refs = {
+    project_id: Number(target.project_id),
+    pagina_id: page ? id : (target.pagina_id as string | null),
+    taak_id: page ? null : id,
+  };
+  logVervangen(ctx, refs, vervangen);
+  logEvent(ctx, `${page ? 'pagina' : 'taak'}.reactie_${actie}`, refs, {
+    reactie: Number(reactie),
+  });
 }

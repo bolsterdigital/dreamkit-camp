@@ -55,6 +55,11 @@ export function logEvent(ctx: Ctx, soort: string, refs: Refs, gegevens: object =
   });
 }
 
+/** The eigenaar replaced a text that was withheld from them, in these fields (SAM-139). */
+export function logVervangen(ctx: Ctx, refs: Refs, velden: string[]) {
+  if (velden.length) logEvent(ctx, 'tekst.achtergehouden_vervangen', refs, { velden });
+}
+
 export type EventFilter = {
   project_id?: number;
   pagina_id?: string;

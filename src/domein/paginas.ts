@@ -31,7 +31,7 @@ import { withMentions } from './reactievermeldingen.ts';
 import { all, get, newId, run, type Db, type Params, type Row } from '../opslag/db.ts';
 import { controleerBlok } from '../blocks/index.ts';
 import { conflict, invalid, notFound } from '../errors.ts';
-import { logEvent, type Ctx } from './events.ts';
+import { logEvent, logVervangen, type Ctx } from './events.ts';
 import { findProject } from './projects.ts';
 import { listPeople } from './people.ts';
 import { paginaVermeldingen, paginaVerwijzingen, samenBlokken } from '../blocks/markdown.ts';
@@ -387,10 +387,15 @@ export type PaginaPatch = {
 };
 
 /** The answers of a request, with the references its writer could not see. */
-function herstelVragen(nieuw: VerzoekVelden, bewaard: unknown, zicht: Zicht | undefined) {
+function herstelVragen(
+  nieuw: VerzoekVelden,
+  bewaard: unknown,
+  zicht: Zicht | undefined,
+  vervangen: () => void,
+) {
   const herstel = (value: unknown, oud: unknown): unknown =>
     typeof value === 'string'
-      ? herstelVerwijzingen(value, String(oud ?? ''), zicht)
+      ? herstelVerwijzingen(value, String(oud ?? ''), zicht, vervangen)
       : value && typeof value === 'object'
         ? Object.fromEntries(
             Object.entries(value).map(([k, v]) => [k, herstel(v, (oud as Row | undefined)?.[k])]),
@@ -405,10 +410,15 @@ const VERSIE_VELDEN = ['titel', 'tekst', 'klaar_als', 'verzoek'] as const;
 export function patchPagina(ctx: Ctx, id: string, patch: PaginaPatch, opslaan: Opslaan = {}) {
   const pagina = findPagina(ctx.db, id);
   const { gewijzigd: geladen, verzoek, bericht_aan, publiek, ...velden } = patch;
+  const vervangen = new Set<string>();
   for (const veld of ['tekst', 'klaar_als'] as const)
     if (velden[veld] !== undefined)
-      velden[veld] = herstelVerwijzingen(velden[veld], String(pagina[veld]), ctx.zicht);
-  const vragen = verzoek && herstelVragen(verzoek, pagina.verzoek, ctx.zicht);
+      velden[veld] = herstelVerwijzingen(velden[veld], String(pagina[veld]), ctx.zicht, () =>
+        vervangen.add(veld),
+      );
+  const vragen =
+    verzoek &&
+    herstelVragen(verzoek, pagina.verzoek, ctx.zicht, () => void vervangen.add('verzoek'));
   if (publiek && geladen === undefined)
     throw conflict('laad de pagina opnieuw om de lezers te wijzigen');
   if (pagina.deelmodus === 'personen' && velden.status === 'concept')
@@ -514,6 +524,7 @@ export function patchPagina(ctx: Ctx, id: string, patch: PaginaPatch, opslaan: O
       id,
     );
   }
+  logVervangen(ctx, { project_id: Number(pagina.project_id), pagina_id: id }, [...vervangen]);
   // The log keeps which fields changed and the new status, not the full text twice.
   const { tekst, klaar_als, verzoek: antwoorden, ...short } = changed;
   logEvent(

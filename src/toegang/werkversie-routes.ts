@@ -616,7 +616,8 @@ export function werkversieRoutes(db: Db, route: RouteFn) {
         // The check below weighs the references as they will be stored.
         const zicht = r.zicht();
         const herstel = (tekst: string, oud: unknown) =>
-          herstelVerwijzingen(tekst, String(oud ?? ''), zicht);
+          // Weighed again and logged by patchPagina, which gets the same text.
+          herstelVerwijzingen(tekst, String(oud ?? ''), zicht, () => {});
         const fields = {
           titel: w.titel,
           tekst: herstel(gedeeldeTekst(String(w.tekst), ids), pagina?.tekst),

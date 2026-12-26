@@ -23,7 +23,14 @@ import { zichtVan, zonderVerborgen } from '../domein/verwijzingen.ts';
 import { escalate, seriesEscalated } from './escalations.ts';
 import { logEvent, type Ctx } from '../domein/events.ts';
 import { signLink } from './maillinks.ts';
-import { openingBron, vingerafdruk, vraagOpening, type Bron, type Schrijver } from './opening.ts';
+import {
+  openingBron,
+  soortFout,
+  vingerafdruk,
+  vraagOpening,
+  type Bron,
+  type Schrijver,
+} from './opening.ts';
 import {
   aandacht,
   aandachtTussen,
@@ -475,7 +482,8 @@ export function createMailer(opts: MailerOptions) {
   /**
    * Word the opening of the messages that go for the first time. All at once and before any of
    * them goes, so that nothing changes between weighing a mail and sending it. A mail asks once:
-   * its fingerprint is stored before the call.
+   * its fingerprint is stored before the call. Whatever goes wrong for one mail here, it goes
+   * with the fixed sentence and holds up no other.
    */
   const writeOpenings = async (now: Date) => {
     const { schrijver } = opts;
@@ -492,18 +500,22 @@ export function createMailer(opts: MailerOptions) {
     await Promise.all(
       mails.map(async (mail) => {
         const id = Number(mail.id);
-        const to = ontvanger(Number(mail.persoon_id));
-        const bron = to && !to.afgemeld_op && render(mail, to, now)?.bron;
-        if (!bron) return;
-        const { changes } = run(
-          db,
-          'UPDATE mails SET opening_bron = ? WHERE id = ? AND opening_bron IS NULL',
-          vingerafdruk(bron),
-          id,
-        );
-        if (!changes) return;
-        const opening = await vraagOpening(schrijver, id, bron, signal);
-        if (opening) run(db, 'UPDATE mails SET opening = ? WHERE id = ?', opening, id);
+        try {
+          const to = ontvanger(Number(mail.persoon_id));
+          const bron = to && !to.afgemeld_op && render(mail, to, now)?.bron;
+          if (!bron) return;
+          const { changes } = run(
+            db,
+            'UPDATE mails SET opening_bron = ? WHERE id = ? AND opening_bron IS NULL',
+            vingerafdruk(bron),
+            id,
+          );
+          if (!changes) return;
+          const opening = await vraagOpening(schrijver, id, bron, signal);
+          if (opening) run(db, 'UPDATE mails SET opening = ? WHERE id = ?', opening, id);
+        } catch (error) {
+          console.error(`[opening] mail ${id}: ${soortFout(error)}`);
+        }
       }),
     );
   };

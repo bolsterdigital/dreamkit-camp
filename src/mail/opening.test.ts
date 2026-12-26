@@ -5,6 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { inspect } from 'node:util';
 import { all, get, run } from '../opslag/db.ts';
 import { LINK_SECRET, PUBLIC_URL, twoProjects } from '../testing.ts';
 import { createMailer } from './mailer.ts';
@@ -161,6 +162,40 @@ test('a text whose references cannot be taken out does not go along', async (t) 
   assert.deepEqual(items[0], { title: 'Eerste', deadline: 'deadline woensdag 9 december' });
 });
 
+test('each side of a hyphen in a name stays in too, and an apostrophe is one however it is typed', async (t) => {
+  const { schrijver, gevraagd } = claude();
+  const w = await world(t, schrijver);
+  for (const [naam, email] of [
+    ['Zoë Çelik-de Wit', 'zc@example.org'],
+    ['Anne-Marie O’Brien', 'am@example.org'],
+    ["Ruud d'Hondt", 'rh@example.org'],
+  ])
+    assert.equal((await w.owner('POST', '/v1/personen', { naam, email })).status, 201, naam);
+  const gevallen: [string, string][] = [
+    // The part before a hyphen, which has a particle after it.
+    ['Vraag Çelik en mevrouw Çelik-de Wit', 'Vraag (name) en mevrouw (name) (name)'],
+    // Both sides of a hyphen, next to the whole.
+    ['Anne en Marie, of Anne-Marie', '(name) en (name), of (name)'],
+    // A space where the name has a hyphen.
+    ['Anne Marie weet het', '(name) (name) weet het'],
+    // Straight in the text, curly in the name.
+    ["O'Brien en O'Briens plan", '(name) en (name) plan'],
+    ['O’Brien en O‘Brien, O´Brien, O`Brien', '(name) en (name), (name), (name)'],
+    // And the other way round.
+    ['Bel d’Hondt of D’HONDT', 'Bel (name) of (name)'],
+    // What it does not see: no accent or apostrophe, one word, a digit to it.
+    ['Zoe Celik, Annemarie OBrien, Marie2', 'Zoe Celik, Annemarie OBrien, Marie2'],
+  ];
+  for (const [i, [titel]] of gevallen.entries())
+    await w.taak({ titel, deadline: `2026-12-${10 + i}` });
+  assert.equal((await w.tick()).length, 1);
+  const { items } = JSON.parse(JSON.parse(gevraagd[0]!.body).messages[0].content);
+  assert.deepEqual(
+    items.map((item: { title: string }) => item.title),
+    gevallen.map(([, verwacht]) => verwacht),
+  );
+});
+
 test('no call without the switch, without an organisation, or for a single point', async (t) => {
   for (const opening of [false, null]) {
     const { schrijver, gevraagd } = claude();
@@ -281,6 +316,48 @@ test('what changes during the call counts: no mail to who unsubscribed, no text 
   assert.deepEqual(await w.tick('2026-12-08T07:00:00Z'), []);
 });
 
+test('a mail whose opening cannot be kept goes with the fixed sentence, and the others go as well', async (t) => {
+  const w = await world(t, claude().schrijver);
+  const { beheerderA, deelnemerA } = w.people;
+  for (const toegewezen_aan of [beheerderA.id, deelnemerA.id]) {
+    await w.taak({ toegewezen_aan });
+    await w.taak({ titel: 'Tweede', toegewezen_aan });
+  }
+  // The database refuses to keep what was asked for the mail of one of them.
+  w.db.exec(
+    `CREATE TRIGGER proef BEFORE UPDATE OF opening_bron ON mails WHEN NEW.persoon_id = ${deelnemerA.id}
+     BEGIN SELECT RAISE(ABORT, 'Beeld voor de poster'); END`,
+  );
+  const [mail, ...rest] = await w.tick();
+  assert.equal(rest.length, 0);
+  assert.ok(mail!.text.includes(VAST));
+  const ander = w.mem.sent.filter((m) => m.to.email === 'beheer-a@example.org');
+  assert.equal(ander.length, 1);
+  assert.ok(ander[0]!.text.includes(GOED));
+  const regels = w.log.filter((r) => r.startsWith('[opening]'));
+  assert.equal(regels.length, 2);
+  assert.ok(
+    regels.some((r) => /^\[opening\] mail \d+: ERR_SQLITE_ERROR$/.test(r)),
+    regels.join(),
+  );
+  assert.doesNotMatch(regels.join(), /poster/);
+});
+
+test('the client of Claude logs no request, whatever the environment asks', async (t) => {
+  process.env.ANTHROPIC_LOG = 'debug';
+  t.after(() => delete process.env.ANTHROPIC_LOG);
+  const gezegd: string[] = [];
+  for (const soort of ['debug', 'info'] as const)
+    t.mock.method(console, soort, (...regel: unknown[]) => {
+      gezegd.push(regel.map((deel) => inspect(deel, { depth: 8 })).join(' '));
+    });
+  const w = await world(t, claude().schrijver);
+  await w.taak();
+  await w.taak({ titel: 'Tweede' });
+  assert.ok((await w.tick())[0]!.text.includes(GOED));
+  assert.doesNotMatch([...gezegd, ...w.log].join('\n'), /poster|Tweede|test-sleutel/);
+});
+
 test('an answer passes only as plain text with the right number and nothing to click or call', () => {
   const bron = { taal: 'nl' as const, items_total: 2, items: [] };
   for (const goed of [
@@ -288,6 +365,9 @@ test('an answer passes only as plain text with the right number and nothing to c
     '2 items are waiting for you. Start with the poster, due on 9 December 2026.',
     'Bei dir liegen 2 Punkte. Fang mit dem Plakat an, denn die Frist ist am 9. Dezember.',
     'Ci sono 2 punti per te; comincia dal manifesto, perché scade domani!',
+    // A colon with a space after it, a time, a short number and a second date are no number to call.
+    'Er wachten 2 punten op je: begin met de poster, die is om 14:30 uur nodig.',
+    'Er wachten 2 punten op je. Begin met de poster voor 14 020 bezoekers op 9 en 10 december.',
   ])
     assert.equal(keur(` ${goed}\n`, bron), goed);
   for (const fout of [
@@ -305,6 +385,30 @@ test('an answer passes only as plain text with the right number and nothing to c
     'Er wachten 2 punten op je. Ga naar kwaad。example nu.',
     'Er wachten 2 punten op je. Mail naar iemand@kwaad nu.',
     'Er wachten 2 punten op je. Bel 06-1234 5678 nu.',
+    // Whatever stands between the digits: a dash of a word processor, two spaces, a comma.
+    'Er wachten 2 punten op je. Bel 06–1234–5678 nu.',
+    'Er wachten 2 punten op je. Bel 06‐1234‑5678 nu.',
+    'Er wachten 2 punten op je. Bel 06‒1234−5678 nu.',
+    'Er wachten 2 punten op je. Bel 06 - 1234 - 5678 nu.',
+    'Er wachten 2 punten op je. Bel 06  1234  5678 nu.',
+    'Er wachten 2 punten op je. Bel +31–6–1234–5678 nu.',
+    'Er wachten 2 punten op je. Bel 06,1234,5678 nu.',
+    'Er wachten 2 punten op je. Bel 06·1234·5678 nu.',
+    "Er wachten 2 punten op je. Bel 06'1234'5678 nu.",
+    'Er wachten 2 punten op je. Bel 06:1234:5678 nu.',
+    'Er wachten 2 punten op je. Bel 0800–1234 nu.',
+    // Digits of another script.
+    'Er wachten 2 punten op je. Bel ٠٦١٢٣٤٥٦٧٨ nu.',
+    'Er wachten 2 punten op je. Bel ０６１２３４５６７８ nu.',
+    // A scheme and what it opens.
+    'Er wachten 2 punten op je. Tik tel:112 nu.',
+    'Er wachten 2 punten op je. Tik sms:12345 nu.',
+    'Er wachten 2 punten op je. Tik mailto:jaap nu.',
+    'Er wachten 2 punten op je. Ga naar https:kwaad nu.',
+    // The number of points is the first number, not one that stands somewhere.
+    'Er wachten 3 punten op je. Begin met de poster van 2 december.',
+    'Op 9 december is de poster nodig, het eerste van je 2 punten.',
+    'Er wachten ٢ punten op je. Begin met de poster.',
     'Er wachten 2 punten op je. Begin met [de poster] nu.',
     'Er wachten 2 punten op je. Begin met <b>de poster</b> nu.',
     'Er wachten 2 punten op je. Begin met **de poster** nu.',

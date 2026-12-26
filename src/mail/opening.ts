@@ -56,26 +56,38 @@ const TUSSENVOEGSEL = new Set(
 );
 const letterlijk = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The names of everyone in Camp, whole and in parts, as one pattern. */
+/**
+ * The names of everyone in Camp as one pattern: the whole name, each word of it, and each side
+ * of a hyphen in a word, so Çelik of Çelik-de Wit and Anne of Anne-Marie are names too. Not a
+ * name written without its accent or apostrophe, as one word, or with a digit to it.
+ */
 function naamPatroon(db: Db): RegExp {
   const namen = new Set<string>();
   for (const { naam } of all(db, 'SELECT naam FROM personen')) {
     const heel = zichtbaar(String(naam)).trim();
-    const delen = heel.split(/[^\p{L}\p{N}'’-]+/u).filter((deel) => {
-      return deel.length > 1 && !TUSSENVOEGSEL.has(deel.toLowerCase());
-    });
-    for (const deel of [heel, ...delen]) if (deel) namen.add(deel);
+    const woorden = heel.split(/[^\p{L}\p{N}'-]+/u);
+    const delen = woorden.flatMap((woord) => [woord, ...woord.split('-')]);
+    if (heel) namen.add(heel);
+    for (const deel of delen)
+      if (deel.length > 1 && !TUSSENVOEGSEL.has(deel.toLowerCase())) namen.add(deel);
   }
   const lijst = [...namen].sort((a, b) => b.length - a.length).map(letterlijk);
   // Without names nothing matches.
   return new RegExp(
-    `(?<![\\p{L}\\p{N}])(?:${lijst.join('|') || '(?!)'})(?:['’]?s)?(?![\\p{L}\\p{N}])`,
+    `(?<![\\p{L}\\p{N}])(?:${lijst.join('|') || '(?!)'})(?:'?s)?(?![\\p{L}\\p{N}])`,
     'giu',
   );
 }
 
-/** One way to write a character, and none that does not show. */
-const zichtbaar = (s: string) => s.normalize('NFKC').replace(/\p{Cf}/gu, '');
+/**
+ * One way to write a character, and none that does not show. An apostrophe is the straight one,
+ * whatever keyboard or word processor made it: a name and a text have to agree on it.
+ */
+const zichtbaar = (s: string) =>
+  s
+    .replace(/[’‘ʼ′´`]/g, "'")
+    .normalize('NFKC')
+    .replace(/\p{Cf}/gu, '');
 
 /** A text of a task as it may leave Camp; undefined when its references cannot be taken out. */
 function kaal(tekst: string, basis: string, namen: RegExp): string | undefined {
@@ -105,7 +117,7 @@ export function openingBron(
     return stelSamen(db, punten, basis, taal);
   } catch (error) {
     // Whatever is wrong here, the message goes.
-    console.error('[opening]', error instanceof Error ? error.name : 'fout');
+    console.error('[opening]', soortFout(error));
     return undefined;
   }
 }
@@ -140,7 +152,8 @@ export const vingerafdruk = (bron: Bron) =>
 /**
  * The answer as it may stand in a mail, or undefined. It is plain text for someone who trusts
  * this mail: nothing a mail program makes a link or a number to call of, no markup, no more than
- * two sentences, and the right number of points.
+ * two sentences, and the right number of points. Too strict costs nothing: the fixed sentence
+ * stands instead.
  */
 export function keur(antwoord: string, { items_total }: Bron): string | undefined {
   const tekst = antwoord.trim();
@@ -152,10 +165,14 @@ export function keur(antwoord: string, { items_total }: Bron): string | undefine
     !/[\p{C}\p{Zl}\p{Zp}]/u.test(tekst) &&
     !/[<>[\]{}()|\\/`*_#@~^=]/.test(gelezen) &&
     !/[\p{L}\p{N}][.。․]\p{L}{2,}/u.test(gelezen) &&
-    !/\d(?:[\s.-]?\d){5,}/.test(gelezen) &&
+    // A number to call: six digits of any script with no letter between them, whatever else is.
+    !/\p{Nd}(?:[^\p{L}\p{Nd}]*\p{Nd}){5,}/u.test(gelezen) &&
+    // A scheme and what it opens, as in tel:112.
+    !/\p{L}:\S/u.test(gelezen) &&
     /[.!?]$/.test(gelezen) &&
     zinnen <= 2 &&
-    new RegExp(`(?<!\\d)${items_total}(?!\\d)`).test(gelezen);
+    // The first number is how many points there are, not one that stands somewhere.
+    gelezen.match(/\p{Nd}+/u)?.[0] === String(items_total);
   return goed ? tekst : undefined;
 }
 
@@ -177,9 +194,19 @@ Use only what is given and add no facts. "(name)", "(link)" and "(address)" stan
 
 Answer with the opening only: plain text on one line, without a greeting, names, links, addresses, brackets, slashes or markup.`;
 
-/** Claude over its API. One retry by the SDK; the mailer sets the time it may take in all. */
+/**
+ * Claude over its API. One retry by the SDK; the mailer sets the time it may take in all. The
+ * level of its log is fixed here: at `debug`, which ANTHROPIC_LOG could ask for, the SDK writes
+ * the whole request.
+ */
 export function claudeSchrijver(apiKey: string, opties: { fetch?: typeof fetch } = {}): Schrijver {
-  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 20_000, ...opties });
+  const client = new Anthropic({
+    apiKey,
+    maxRetries: 1,
+    timeout: 20_000,
+    logLevel: 'warn',
+    ...opties,
+  });
   return async ({ taal, ...invoer }, signal) => {
     const res = await client.messages.create(
       {
@@ -200,6 +227,13 @@ export function claudeSchrijver(apiKey: string, opties: { fetch?: typeof fetch }
     };
   };
 }
+
+/** What went wrong, for the log: the code or the class of the error, never its text. */
+export const soortFout = (error: unknown): string => {
+  if (!(error instanceof Error)) return 'fout';
+  const { code } = error as { code?: unknown };
+  return typeof code === 'string' ? code : error.name;
+};
 
 /** Why there is no opening, for the log: a kind, never a text. */
 const oorzaak = (error: unknown): string => {

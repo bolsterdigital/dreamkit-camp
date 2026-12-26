@@ -103,6 +103,7 @@ export const aandachtTussen = (db: Db, persoon: number, na: number, tot: number)
   ) as Gebeurtenis[];
 
 export type Aandacht = {
+  project: number;
   taak: string | null;
   pagina: string | null;
   /** Who mentioned or shared, as this person reads the name. */
@@ -142,6 +143,7 @@ export function aandacht(
     const door = actorName(db, e.actor, e.project_id, taal);
     const pad = e.taak_id !== null ? `/t/${e.taak_id}` : `/b/${e.pagina_id}`;
     regels.set(pad, {
+      project: Number(e.project_id),
       taak: e.taak_id,
       pagina: e.taak_id === null ? e.pagina_id : null,
       door,

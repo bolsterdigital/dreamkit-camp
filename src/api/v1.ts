@@ -89,6 +89,7 @@ import {
 } from '../domein/passages.ts';
 import {
   createOrganisation,
+  patchOrganisation,
   createPerson,
   Email,
   findPerson,
@@ -141,6 +142,7 @@ export const Id = z.string().regex(/^[0-9a-f]{7}$/, 'id is 7 hex-tekens');
 const Links = z.array(WebUrl).max(20);
 
 export const NewOrganisation = z.object({ naam: Naam }).strict();
+export const PatchOrganisation = z.object({ opening: z.boolean() }).strict();
 export const NewProject = z
   .object({
     slug: Slug,
@@ -472,6 +474,11 @@ export function v1App(opts: V1Options) {
       write(c, (ctx) => createOrganisation(ctx, input.naam)),
       201,
     );
+  });
+  // Decides whether text of tasks leaves Camp: the owner token only, like the rest of this file.
+  app.patch('/organisaties/:id{[0-9]+}', async (c) => {
+    const input = await body(c, PatchOrganisation);
+    return c.json(write(c, (ctx) => patchOrganisation(ctx, Number(c.req.param('id')), input)));
   });
 
   // --------------------------------------------------------------------- projecten

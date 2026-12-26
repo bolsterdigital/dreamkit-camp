@@ -14,7 +14,7 @@ import { parseProjectTokens, sha256 } from '../toegang/project-tokens.ts';
 const USAGE = `gebruik: samen <onderwerp> <actie> [opties] [--json]
 
   samen health
-  samen organisatie nieuw <naam> | lijst
+  samen organisatie nieuw <naam> | lijst | wijzig <id> --opening aan|uit
   samen project nieuw <slug> --naam N [--organisatie O] | lijst [--alle] | toon <slug>
   samen project wijzig <slug> [--naam N] [--organisatie O] [--status actief|gearchiveerd]
   samen persoon nieuw --naam N --email E | lijst | toon <id|email>
@@ -102,6 +102,7 @@ const { positionals, values } = parseArgs({
     locale: { type: 'string' },
     'gezien-op': { type: 'string' },
     organisatie: { type: 'string' },
+    opening: { type: 'string' },
     status: { type: 'string' },
     digest: { type: 'string' },
     eigenaar: { type: 'string' },
@@ -371,8 +372,20 @@ async function main(): Promise<void> {
       );
     case 'organisatie lijst':
       return print(await api('GET', '/v1/organisaties'), (l) =>
-        l.forEach((o: any) => console.log(`${pad(o.id, 4)}  ${o.naam}`)),
+        l.forEach((o: any) =>
+          console.log(`${pad(o.id, 4)}  ${o.naam}${o.opening ? ' · opening door Claude' : ''}`),
+        ),
       );
+    case 'organisatie wijzig': {
+      const opening = need(values.opening, '--opening');
+      if (!['aan', 'uit'].includes(opening)) usage('--opening is aan of uit');
+      return print(
+        await api('PATCH', `/v1/organisaties/${enc(need(a1, 'id'))}`, {
+          opening: opening === 'aan',
+        }),
+        (o) => console.log(`organisatie ${o.id} ${o.naam} · opening ${o.opening ? 'aan' : 'uit'}`),
+      );
+    }
 
     case 'project nieuw':
       return print(

@@ -642,3 +642,18 @@ test('SAM-142: samen opruim lists what was left, and its commands close it', asy
   const zonderStatus = await samen(['pagina', 'gesprek', pagina.id, String(gesprek)]);
   assert.equal(zonderStatus.code, 2);
 });
+
+test('the switch for the opening of the message, per organisation', async () => {
+  const { id, opening } = await json(['organisatie', 'nieuw', 'Klant met opening']);
+  assert.equal(opening, false);
+  const wijzig = (stand: string) => ['organisatie', 'wijzig', String(id), '--opening', stand];
+  const fout = await samen(wijzig('ja'));
+  assert.notEqual(fout.code, 0);
+  assert.match(fout.stderr, /--opening is aan of uit/);
+  assert.match((await samen(wijzig('aan'))).stdout, /Klant met opening · opening aan/);
+  assert.match(
+    (await samen(['organisatie', 'lijst'])).stdout,
+    /Klant met opening · opening door Claude/,
+  );
+  assert.equal((await json(wijzig('uit'))).opening, false);
+});

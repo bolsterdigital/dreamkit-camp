@@ -41,7 +41,7 @@ const esc = (s: string) =>
 const firstName = (naam: string) => naam.trim().split(/\s+/)[0] || naam;
 
 /** The deadline as a mail of `today` says it. */
-function deadlinePhrase(deadline: string | null, today: string, taal: Taal): string {
+export function deadlinePhrase(deadline: string | null, today: string, taal: Taal): string {
   const { tekst } = kopijVoor(taal);
   if (!deadline) return tekst('noDeadline');
   if (deadline === today) return tekst('deadlineToday');
@@ -107,6 +107,8 @@ export type Bericht = {
   beantwoord: { n: number; namen: string[] };
   /** How many other meldingen there are, and where they are. */
   nieuws: { n: number; url: string };
+  /** What the model wrote for these points (opening.ts), instead of the fixed sentence. */
+  opening?: string | undefined;
   today: string;
 };
 
@@ -136,7 +138,7 @@ ${link(task.url, words, kop)}
   };
 }
 
-/** The mail with all that lies with this person. The opening is fixed; the code picks the rest. */
+/** The mail with all that lies with this person. The code picks all of it but the opening. */
 export function berichtMail(
   naam: string,
   bericht: Bericht,
@@ -187,7 +189,8 @@ ${link(a.url, open, a.tekst)}
         : []),
     ].join('\n'),
   };
-  const intro = n === 1 ? tekst('messageIntroOne') : tekst('messageIntroMany', n);
+  const intro =
+    bericht.opening ?? (n === 1 ? tekst('messageIntroOne') : tekst('messageIntroMany', n));
   const late = taken.some((task) => task.deadline !== null && task.deadline < today);
   const outro = late ? tekst('lateReminderOutro', EIGENAAR) : tekst('signInHint');
   return { subject, ...body(taal, naam, intro, content, outro, footer) };

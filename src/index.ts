@@ -7,6 +7,7 @@ import { createApp } from './app.ts';
 import { configErrors, loadConfig, type Config } from './config.ts';
 import { open } from './opslag/db.ts';
 import { createMailer } from './mail/mailer.ts';
+import { claudeSchrijver } from './mail/opening.ts';
 import { logTransport, temTransport, type Transport } from './mail/transport.ts';
 
 let config: Config;
@@ -62,6 +63,7 @@ if (transport) {
     timeZone: config.timeZone,
     linkSecret: m.linkSecret,
     mailHour: m.hour,
+    schrijver: m.openingKey ? claudeSchrijver(m.openingKey) : undefined,
   });
   const tick = () => mailer.tick(new Date()).catch((err) => console.error('[mail]', err));
   setInterval(tick, 60_000).unref();

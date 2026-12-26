@@ -1,5 +1,5 @@
 // Configuration from the environment, read once at start. Secrets (SAMEN_TOKEN, SAMEN_BACKUP_TOKEN,
-// OIDC_*, AUTH_SECRET, SAMEN_PROJECT_TOKENS, TEM_SECRET_KEY, MAIL_LINK_SECRET) come from 1Password
+// OIDC_*, AUTH_SECRET, SAMEN_PROJECT_TOKENS, TEM_SECRET_KEY, MAIL_LINK_SECRET, ANTHROPIC_API_KEY) come from 1Password
 // via Coolify's env, never from git.
 // Anything wrong with the auth settings stops the service at start (configErrors): a
 // half-configured login is worse than none, and so is a setting that quietly weakens one.
@@ -47,6 +47,8 @@ export type MailConfig = {
   linkSecret: string;
   /** From this local hour on a working day the reminders go. */
   hour: number;
+  /** Claude words the opening of the message; empty: the fixed sentence (opening.ts). */
+  openingKey: string;
 };
 
 export const MIN_TOKEN_LENGTH = 32;
@@ -99,6 +101,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       replyTo: (env.MAIL_REPLY_TO ?? '').trim(),
       linkSecret: env.MAIL_LINK_SECRET ?? '',
       hour: Number((env.SAMEN_MAIL_UUR ?? '').trim() || 8),
+      openingKey: (env.ANTHROPIC_API_KEY ?? '').trim(),
     },
   };
 }

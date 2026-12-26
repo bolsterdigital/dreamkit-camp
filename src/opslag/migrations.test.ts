@@ -272,7 +272,8 @@ test('010-directe-mail preserves the outbox, linked news, and legacy preferences
       all(
         old,
         table === 'mails'
-          ? 'SELECT *, aangemaakt AS verzendclaim_tot, NULL AS verzendclaim_aan FROM mails'
+          ? `SELECT *, aangemaakt AS verzendclaim_tot, NULL AS verzendclaim_aan,
+                    NULL AS opening, NULL AS opening_bron FROM mails`
           : `SELECT * FROM ${table}`,
       ),
     );
@@ -324,7 +325,8 @@ test('017-profieltaal preserves an existing linked person, session, tasks and pe
       all(
         old,
         table === 'mails'
-          ? 'SELECT *, aangemaakt AS verzendclaim_tot, NULL AS verzendclaim_aan FROM mails'
+          ? `SELECT *, aangemaakt AS verzendclaim_tot, NULL AS verzendclaim_aan,
+                    NULL AS opening, NULL AS opening_bron FROM mails`
           : table === 'taken'
             ? 'SELECT *, NULL AS kwestie, NULL AS vraag FROM taken'
             : `SELECT * FROM ${table}`,

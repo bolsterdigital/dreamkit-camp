@@ -196,6 +196,24 @@ test('each side of a hyphen in a name stays in too, and an apostrophe is one how
   );
 });
 
+test('a particle of a name is no name: it stays in the text where it stands alone', async (t) => {
+  const { schrijver, gevraagd } = claude();
+  const w = await world(t, schrijver);
+  for (const [naam, email] of [
+    ['Jan in ’t Veld', 'jv@example.org'],
+    ['Sanne op den Akker', 'sa@example.org'],
+  ])
+    assert.equal((await w.owner('POST', '/v1/personen', { naam, email })).status, 201, naam);
+  await w.taak({ titel: 'Beeld in de poster, ’t is voor Jan in ’t Veld', deadline: '2026-12-10' });
+  await w.taak({ titel: 'Reageer op het plan van Akker en Veld', deadline: '2026-12-11' });
+  assert.equal((await w.tick()).length, 1);
+  const { items } = JSON.parse(JSON.parse(gevraagd[0]!.body).messages[0].content);
+  assert.deepEqual(
+    items.map((item: { title: string }) => item.title),
+    ["Beeld in de poster, 't is voor (name)", 'Reageer op het plan van (name) en (name)'],
+  );
+});
+
 test('no call without the switch, without an organisation, or for a single point', async (t) => {
   for (const opening of [false, null]) {
     const { schrijver, gevraagd } = claude();

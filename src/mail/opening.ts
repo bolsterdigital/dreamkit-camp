@@ -51,9 +51,13 @@ function magNaarModel(db: Db, projecten: number[]): boolean {
   return ids.length > 0 && aan.length === ids.length;
 }
 
+/** Words of a name that are no name: on their own they stay in the text. */
 const TUSSENVOEGSEL = new Set(
-  'van de der den het ten ter te von zu und di da del della la le el al bin en'.split(' '),
+  `van de der den het ten ter te von zu und di da del della la le el al bin en
+   in op aan uit voor tot bij onder over`.split(/\s+/),
 );
+/** A part of a name counts with two letters or more: not the 't of in 't Veld. */
+const letters = (deel: string) => deel.replace(/[^\p{L}\p{N}]/gu, '').length;
 const letterlijk = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -69,7 +73,7 @@ function naamPatroon(db: Db): RegExp {
     const delen = woorden.flatMap((woord) => [woord, ...woord.split('-')]);
     if (heel) namen.add(heel);
     for (const deel of delen)
-      if (deel.length > 1 && !TUSSENVOEGSEL.has(deel.toLowerCase())) namen.add(deel);
+      if (letters(deel) > 1 && !TUSSENVOEGSEL.has(deel.toLowerCase())) namen.add(deel);
   }
   const lijst = [...namen].sort((a, b) => b.length - a.length).map(letterlijk);
   // Without names nothing matches.

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TEXT_MAX } from '../api/bodies.ts';
-import { verwijzingTokens } from '../blocks/markdown.ts';
+import { renderMarkdown, verwijzingTokens } from '../blocks/markdown.ts';
 import { PUBLIC_URL, twoProjects } from '../testing.ts';
 import {
   herstelVerwijzingen,
@@ -165,7 +165,7 @@ test('SAM-138 each answer has its own budget, and saving does not count', async 
 });
 
 test('SAM-138 a reading for the mask finds the links the page has, whatever stands around them', () => {
-  // Marks and bare addresses are left out of it: they do not move a link.
+  // Bare addresses in the text around a link are left out of it: they do not move one.
   const bron = [
     `**[a](${D})** _x_ ~~[b](/p)~~ http://a.nl/[c](/q) *[d*](/r)*`,
     `![*e* [f](/s)](/t) {:status positive goed} {:status positive [g](/u)}`,
@@ -179,6 +179,54 @@ test('SAM-138 a reading for the mask finds the links the page has, whatever stan
     adressen(true),
     reactie.filter((href) => href !== '/u'),
   );
+});
+
+test('SAM-138 a reading for the mask closes the pending text where the page does', () => {
+  // After a mark of bold, italic or struck text the page finds no bare address while it looks
+  // for the end of a label, so the label ends at its bracket. A reading that leaves those marks
+  // out lets the address take the bracket along: no link for the mask, and one on the page.
+  const titel = `@Notulen http://a.nl/\\[v2](${D})`;
+  const vet = `Zie ook **[${titel}** hier.`;
+  const gemaskeerd = maskeerVerwijzingen(vet, zicht);
+  assert.equal(gemaskeerd, `Zie ook **${DICHT}** hier.`);
+  const getoond = String(renderMarkdown(gemaskeerd));
+  assert.match(getoond, /<strong><span class="verwijzing-dicht"/);
+  assert.doesNotMatch(getoond, /Notulen/);
+  assert.equal(zonderTitels(vet, PUBLIC_URL)?.tekst, `Zie ook **[@REF1](${D})** hier.`);
+  // Whatever the mark, the bracket and the place: no link to the target is left on the page.
+  const vormen = [
+    (deel: string) => `Zie ook ${deel} hier.`,
+    (deel: string) => `- een punt met ${deel}`,
+    (deel: string) => `| kolom |\n| --- |\n| een cel met ${deel} |`,
+    (deel: string) => `{:status positive goed} en dan ${deel}`,
+  ];
+  for (const teken of ['*', '**', '***', '_', '__', '~~', '~~~'])
+    for (const haak of ['\\[v2', 'x\\[y', '\\]'])
+      for (const soort of ['[@', '!['])
+        for (const vorm of vormen) {
+          const bron = vorm(`${teken}${soort}Notulen https://a.nl/p${haak}](${D})${teken}`);
+          const pagina = String(renderMarkdown(maskeerVerwijzingen(bron, zicht)));
+          assert.doesNotMatch(pagina, /href="\/b\/1234567"/, bron);
+          assert.doesNotMatch(zonderTitels(bron, PUBLIC_URL)?.tekst ?? '', /Notulen/, bron);
+        }
+  // A text without a definition has no list of them on the page, so the mask reads it without
+  // one. With an empty list the parser tries `[ab][…]` as a reference, keeps what it skipped on
+  // the way, and then finds no link where the page has one.
+  const zonderDefinitie = `[ab][@Notulen http://a.nl/[T](/b/7654321)](${D})`;
+  assert.match(String(renderMarkdown(zonderDefinitie)), /<a href="\/b\/1234567"[^>]*>@Notulen /);
+  assert.equal(maskeerVerwijzingen(zonderDefinitie, zicht), `[ab]${DICHT}`);
+  // The other way round: the page shows a bare address here, so the mask reads no link, leaves
+  // the text as it is and takes an edit of it.
+  const niemand: Zicht = { basis: PUBLIC_URL, leest: () => false };
+  const kaal = `*** [! http://a.nl/[T](${D}#k*)](/b/9999999)`;
+  assert.deepEqual(verwijzingTokens(kaal), []);
+  assert.equal(maskeerVerwijzingen(kaal, niemand), kaal);
+  assert.match(
+    String(renderMarkdown(kaal)),
+    /<a href="http:\/\/a\.nl\/%5BT%5D\(\/b\/1234567#k\*\)"/,
+  );
+  assert.equal(herstelVerwijzingen(`${kaal} en meer`, kaal, niemand), `${kaal} en meer`);
+  assert.equal(zonderTitels(kaal, PUBLIC_URL)?.tekst, kaal);
 });
 
 test('SAM-139 the eigenaar can replace a text that is withheld from everybody, nobody else can', async () => {

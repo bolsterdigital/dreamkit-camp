@@ -1322,7 +1322,7 @@ ${text}</textarea>`;
         case 'taak.vervallen':
           return tekstVoor('logCancelled', actor) + (g.reden ? `: ${g.reden}` : '');
         default:
-          return e.soort in LOGZIN
+          return Object.hasOwn(LOGZIN, e.soort)
             ? tekstVoor(LOGZIN[e.soort as keyof typeof LOGZIN], actor)
             : `${actor}: ${e.soort}`;
       }

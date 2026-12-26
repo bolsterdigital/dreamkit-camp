@@ -101,7 +101,8 @@ md.block.ruler.at('reference', (state, startLine, endLine, silent) => {
   const eigen: Referenties = {};
   state.env.references = eigen;
   const gelezen = referentie(state, startLine, endLine, silent);
-  // Without a definition there is no list: with an empty one each `[a][b]` is looked up in it.
+  // Without a definition there is no list, as on the page: with an empty one each `[a][b]` is
+  // looked up in it, and what the parser skipped on the way it keeps for the rest of the text.
   const gevuld = alle ?? (Object.keys(eigen).length ? {} : undefined);
   state.env.references = gevuld;
   for (const [label, gevonden] of Object.entries(eigen)) {
@@ -113,17 +114,12 @@ md.block.ruler.at('reference', (state, startLine, endLine, silent) => {
   return gelezen;
 });
 
-// The mask only asks where links and images stand (`alleenVerwijzingen`). The marks of bold,
-// italic and struck text do not decide that, and a bare address has no text of its own: this
-// last rule only looks in the text around the links that were read.
-for (const naam of ['emphasis', 'strikethrough'] as const) {
-  const regel = md.inline.ruler.getRules('').find((rule) => rule.name.startsWith(naam));
-  if (!regel) throw new Error(`markdown-it: regel ${naam} ontbreekt`);
-  md.inline.ruler.at(
-    naam,
-    (state, silent) => !state.env?.alleenVerwijzingen && regel(state, silent),
-  );
-}
+// The mask only asks where links and images stand (`alleenVerwijzingen`), and a bare address has
+// no text of its own: this core rule runs after the links are read and only looks in the text
+// around them. No inline rule is left out. The rules for bold, italic and struck text close the
+// pending text at each run of their marks, and the inline rule for a bare address looks back no
+// further than that text is long, also while the parser looks for the end of a label: without
+// them `**[a http://b.nl/\[c](/d)**` is no link for the mask and one on the page.
 const kaleAdressen = md.core.ruler.getRules('').find((rule) => rule.name.startsWith('linkify'));
 if (!kaleAdressen) throw new Error('markdown-it: regel linkify ontbreekt');
 md.core.ruler.at('linkify', (state) => {

@@ -314,7 +314,7 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
         throw unknownRoute(c);
       if (isDash(p)) checkDashGrant(db, p);
       const scope = () => scopeOf(db, p);
-      const zicht = zichtVoor(db, publicUrl, p);
+      const zicht = zichtVoor(db, publicUrl, p, () => isSessionOwner(db, p));
       const write: Req['write'] = (fn) =>
         tx(db, () => {
           if (isDash(p)) checkDashGrant(db, p);

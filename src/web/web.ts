@@ -1,3 +1,4 @@
+import { LOGZIN } from './logzinnen.ts';
 import { schrijfVerzoek } from './verzoek-schrijfroute.ts';
 import { publiekRegel } from './publiek-formulier.ts';
 import { ASSIGNMENT_WARNINGS } from '../domein/tasks.ts';
@@ -1297,8 +1298,6 @@ ${text}</textarea>`;
       const actor = who(String(e.actor));
       const g = e.gegevens ?? {};
       switch (e.soort) {
-        case 'taak.aangemaakt':
-          return tekstVoor('logCreated', actor);
         case 'taak.toegewezen':
           return tekstVoor('logReassigned', actor, personName(g.van), personName(g.naar));
         case 'taak.gewijzigd': {
@@ -1316,26 +1315,16 @@ ${text}</textarea>`;
         }
         case 'taak.uitstel_gevraagd':
           return tekstVoor('logExtension', actor, dayFormat(g.deadline), g.tekst);
-        case 'taak.uitstel_overgenomen':
-          return tekstVoor('logExtensionAccepted', actor);
         case 'taak.uitstel_beantwoord':
           return tekstVoor('logExtensionAnswered', actor, g.tekst);
         case 'taak.uitstel_vervallen':
           return tekstVoor('logExtensionExpired');
-        case 'taak.reactie':
-          return tekstVoor('logCommented', actor);
-        case 'taak.bijlage-opgeslagen':
-          return tekstVoor('logImageAdded', actor);
-        case 'taak.klaar_gemeld':
-          return tekstVoor('logReported', actor);
-        case 'taak.afgerond':
-          return tekstVoor('logCompleted', actor);
         case 'taak.vervallen':
           return tekstVoor('logCancelled', actor) + (g.reden ? `: ${g.reden}` : '');
-        case 'taak.heropend':
-          return tekstVoor('logReopened', actor);
         default:
-          return `${actor}: ${e.soort}`;
+          return e.soort in LOGZIN
+            ? tekstVoor(LOGZIN[e.soort as keyof typeof LOGZIN], actor)
+            : `${actor}: ${e.soort}`;
       }
     };
 

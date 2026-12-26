@@ -1701,6 +1701,12 @@ export const campTeksten = {
     '{0} hat die Aufgabe verworfen',
     '{0} ha annullato l’attività',
   ],
+  logHiddenReplaced: [
+    '{0} verving een tekst met een niet-beschikbare verwijzing',
+    '{0} replaced a text with an unavailable reference',
+    '{0} hat einen Text mit einem nicht verfügbaren Verweis ersetzt',
+    '{0} ha sostituito un testo con un riferimento non disponibile',
+  ],
   logReopened: [
     '{0} heropende de taak',
     '{0} reopened the task',

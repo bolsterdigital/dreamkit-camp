@@ -11,6 +11,8 @@ export type Zicht = {
   leest(doel: Verwijzing): boolean;
   /** Shared by all that is read for one answer. Without it nothing is counted. */
   budget?: Leesbudget;
+  /** The eigenaar, who may replace a text that is withheld from them (SAM-139). */
+  eigenaar?: boolean;
 };
 
 /** The label of a reference whose title this reader may not see, as the API gives it. */

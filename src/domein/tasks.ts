@@ -20,7 +20,7 @@ import { AAN_ZET, AAN_ZET_SINDS, metBeurt, verlegt, type AanZet, type Beurt } fr
 import { all, get, newId, run, type Db, type Params, type Row } from '../opslag/db.ts';
 import { bundleMailEscalation, escalate } from '../mail/escalations.ts';
 import { conflict, invalid, notFound } from '../errors.ts';
-import { listEvents, localToday, logEvent, type Ctx } from './events.ts';
+import { listEvents, localToday, logEvent, logVervangen, type Ctx } from './events.ts';
 import { memberOf, owner } from './people.ts';
 import { findProject } from './projects.ts';
 
@@ -367,8 +367,11 @@ export function patchTask(ctx: Ctx, id: string, patch: TaskPatch) {
     pagina_id: row.pagina_id as string | null,
     herinneren: String(row.herinneren),
   };
-  const beschrijving = herstelVerwijzingen(patch.beschrijving, next.beschrijving, ctx.zicht);
-  const vraag = herstelVerwijzingen(patch.vraag, next.vraag ?? '', ctx.zicht);
+  const vervangen: string[] = [];
+  const herstel = <T extends string | null | undefined>(nieuw: T, oud: string, veld: string) =>
+    herstelVerwijzingen(nieuw, oud, ctx.zicht, () => vervangen.push(veld));
+  const beschrijving = herstel(patch.beschrijving, next.beschrijving, 'beschrijving');
+  const vraag = herstel(patch.vraag, next.vraag ?? '', 'vraag');
   const changed: Record<string, unknown> = {};
   if (patch.titel !== undefined && patch.titel !== next.titel) {
     changed.titel = { van: next.titel, naar: patch.titel };
@@ -476,6 +479,7 @@ export function patchTask(ctx: Ctx, id: string, patch: TaskPatch) {
     id,
   );
   const refs = { project_id: projectId, pagina_id: next.pagina_id, taak_id: id };
+  logVervangen(ctx, refs, vervangen);
   // A new assignee is its own event: SAM-4 mails on it.
   if ('toegewezen_aan' in changed) {
     const { toegewezen_aan, ...rest } = changed;

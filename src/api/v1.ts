@@ -434,7 +434,7 @@ export function v1App(opts: V1Options) {
   const zicht = (c: Context<Env>) => {
     const budget = budgetten.get(c) ?? leesbudget();
     budgetten.set(c, budget);
-    return zichtVan(db, publicUrl, lezer(c), () => 'beheerder', budget);
+    return { ...zichtVan(db, publicUrl, lezer(c), () => 'beheerder', budget), eigenaar: true };
   };
   app.use('*', async (c, next) => {
     await next();

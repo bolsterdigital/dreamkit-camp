@@ -566,11 +566,16 @@ export const zonderVerborgen = (source: string, zicht: Zicht, label: string) =>
  * A text this writer edited, with the references they could not see as `oud` holds them: their
  * order counts per target, and a reference copied more often repeats the last one. An edit that
  * would show the writer a title is refused.
+ *
+ * A text withheld from this writer takes no edit, or a link to an unknown id could lock it for
+ * everybody: the eigenaar may replace it as a whole (SAM-139). They lose with it a reference
+ * they cannot see, so only a caller that logs that, with `vervangen`, can let them.
  */
 export function herstelVerwijzingen<T extends string | null | undefined>(
   nieuw: T,
   oud: string,
   zicht: Zicht | undefined,
+  vervangen?: () => void,
 ): T {
   if (typeof nieuw !== 'string' || !zicht || nieuw === oud) return nieuw;
   if (nieuw.includes(NIET_GETOOND) && !oud.includes(NIET_GETOOND))
@@ -579,8 +584,16 @@ export function herstelVerwijzingen<T extends string | null | undefined>(
   const { tekst, originelen, bronnen } = maskeer(oud, zicht, GEWOON, lees);
   if (tekst === oud) return nieuw;
   if (nieuw === tekst) return oud as T & string;
-  if (tekst === ACHTERGEHOUDEN)
-    throw invalid('deze tekst bevat een verwijzing die je niet kunt zien; vraag de beheerder');
+  if (tekst === ACHTERGEHOUDEN) {
+    if (!zicht.eigenaar || !vervangen)
+      throw invalid('deze tekst bevat een verwijzing die je niet kunt zien; vraag de beheerder');
+    if (nieuw.includes(ACHTERGEHOUDEN))
+      throw invalid(
+        'deze tekst is voor jou achtergehouden; je kunt haar alleen in haar geheel vervangen',
+      );
+    vervangen();
+    return nieuw;
+  }
   const perDoel = new Map<string, Origineel[]>();
   for (const origineel of originelen) {
     const hier = perDoel.get(pad(origineel));

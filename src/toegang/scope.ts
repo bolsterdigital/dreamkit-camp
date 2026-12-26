@@ -35,10 +35,11 @@ export function scopeOf(db: Db, p: Principal): Scope {
  * What this principal may open, for one request. Asked anew each time, since a write can change
  * who reads what; the budget (SAM-138) is that of the one answer.
  */
-export function zichtVoor(db: Db, basis: string, p: Principal) {
+export function zichtVoor(db: Db, basis: string, p: Principal, eigenaar: () => boolean) {
   const budget = leesbudget();
   return () => {
     const rollen = scopeOf(db, p);
-    return zichtVan(db, basis, lezerVan(db, p), (project) => rollen.get(project), budget);
+    const rol = (project: number) => rollen.get(project);
+    return { ...zichtVan(db, basis, lezerVan(db, p), rol, budget), eigenaar: eigenaar() };
   };
 }

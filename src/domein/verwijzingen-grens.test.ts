@@ -180,3 +180,119 @@ test('SAM-138 a reading for the mask finds the links the page has, whatever stan
     reactie.filter((href) => href !== '/u'),
   );
 });
+
+test('SAM-139 the eigenaar can replace a text that is withheld from everybody, nobody else can', async () => {
+  const t = await twoProjects();
+  const { gepubliceerdA: pagina, taakA: taak } = t.ids;
+  const eigenaar = t.asBeheerderA;
+  // A link to an id that does not exist, in a list of more checkboxes than the mask searches.
+  const slot = `[GEHEIM](${D})\n\n${'- [ ] taak\n'.repeat(MAX_HAKEN / 2)}`;
+  const opSlot = () => {
+    t.db
+      .prepare('UPDATE paginas SET tekst = ?, klaar_als = ? WHERE id = ?')
+      .run(slot, slot, pagina);
+    t.db.prepare('UPDATE taken SET beschrijving = ? WHERE id = ?').run(slot, taak);
+  };
+  const paden = [
+    [`/v1/paginas/${pagina}`, 'tekst'],
+    [`/v1/paginas/${pagina}`, 'klaar_als'],
+    [`/v1/taken/${taak}`, 'beschrijving'],
+  ] as const;
+  const inLog = () =>
+    t.db
+      .prepare("SELECT * FROM gebeurtenissen WHERE soort = 'tekst.achtergehouden_vervangen'")
+      .all();
+  opSlot();
+  // A beheerder, a project token and a deelnemer, who wrote the page.
+  t.db
+    .prepare("UPDATE paginas SET soort = 'notitie', auteur = ?, auteur_persoon = ? WHERE id = ?")
+    .run(`persoon:${t.people.deelnemerA.id}`, t.people.deelnemerA.id, pagina);
+  for (const [pad, veld] of paden)
+    for (const kijker of [t.asDeelnemerA, t.asBeheerderA, t.asAgentA]) {
+      assert.equal((await kijker('GET', pad)).body[veld], WEG);
+      const res = await kijker('PATCH', pad, { [veld]: 'Nieuw' });
+      assert.ok([403, 422].includes(res.status), `${pad} ${veld} ${res.status}`);
+      assert.doesNotMatch(JSON.stringify(res.body), /GEHEIM/);
+    }
+  assert.equal((await t.asDeelnemerA('PATCH', paden[0][0], { tekst: 'Nieuw' })).status, 422);
+  assert.equal(inLog().length, 0);
+
+  // With the owner token, and logged in to the app.
+  const { id } = t.people.beheerderA;
+  assert.equal((await t.owner('PATCH', `/v1/personen/${id}`, { eigenaar: true })).status, 200);
+  for (const schrijver of [t.owner, eigenaar]) {
+    opSlot();
+    const begin = inLog().length;
+    for (const [i, [pad, veld]] of paden.entries()) {
+      // Around it, or as it stands, is not a replacement.
+      const eromheen = await schrijver('PATCH', pad, { [veld]: `${WEG} en meer` });
+      assert.equal(eromheen.status, 422);
+      assert.match(eromheen.body.error, /in haar geheel/);
+      const zelfde = await schrijver('PATCH', pad, { [veld]: WEG });
+      assert.equal(zelfde.body[veld], WEG);
+      assert.equal(inLog().length, begin + i);
+
+      const res = await schrijver('PATCH', pad, { [veld]: `Nieuwe ${veld}` });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal(res.body[veld], `Nieuwe ${veld}`);
+      assert.doesNotMatch(JSON.stringify(res.body), /GEHEIM/);
+      assert.equal((await t.asDeelnemerA('GET', pad)).body[veld], `Nieuwe ${veld}`);
+      const log = inLog();
+      assert.equal(log.length, begin + i + 1);
+      assert.deepEqual(JSON.parse(String(log.at(-1)!.gegevens)), { velden: [veld] });
+      assert.ok(log.at(-1)!.pagina_id === pagina || log.at(-1)!.taak_id === taak);
+    }
+    // The old text stays in the versions and in the log of the task, withheld there too.
+    const versies = (await schrijver('GET', `/v1/paginas/${pagina}/versies`)).body;
+    const oud = await schrijver('GET', `/v1/paginas/${pagina}/versies/${versies[0].id}`);
+    assert.equal(oud.body.klaar_als, WEG);
+    for (const pad of [`/v1/taken/${taak}`, `/v1/paginas/${pagina}`])
+      assert.doesNotMatch(JSON.stringify((await schrijver('GET', pad)).body), /GEHEIM/);
+  }
+});
+
+test('SAM-139 the eigenaar replaces it from the editor too, and nothing changes for a masked text', async () => {
+  const t = await twoProjects();
+  const { gepubliceerdA: pagina } = t.ids;
+  const { id } = t.people.beheerderA;
+  await t.owner('PATCH', `/v1/personen/${id}`, { eigenaar: true });
+  const slot = `[GEHEIM](${D})\n\n${'- [ ] taak\n'.repeat(MAX_HAKEN / 2)}`;
+  t.db.prepare('UPDATE paginas SET tekst = ? WHERE id = ?').run(slot, pagina);
+  const nu = (await t.asBeheerderA('GET', `/v1/paginas/${pagina}`)).body;
+  const werk = crypto.randomUUID();
+  const bewaard = await t.asBeheerderA('POST', '/v1/werkversies', {
+    id: werk,
+    project: 'a',
+    bron: pagina,
+    basis: nu.gewijzigd,
+    revisie: 0,
+    verzoek: crypto.randomUUID(),
+    soort: nu.soort,
+    titel: nu.titel,
+    tekst: 'Vanuit de editor',
+    klaar_als: nu.klaar_als,
+  });
+  assert.equal(bewaard.status, 200, JSON.stringify(bewaard.body));
+  const gedeeld = await t.asBeheerderA('POST', `/v1/werkversies/${werk}/delen`, {
+    revisie: 1,
+    status: 'gepubliceerd',
+  });
+  assert.equal(gedeeld.status, 200, JSON.stringify(gedeeld.body));
+  const log = t.db.prepare('SELECT soort, gegevens FROM gebeurtenissen').all();
+  assert.deepEqual(
+    log.filter((e) => e.soort === 'tekst.achtergehouden_vervangen').map((e) => e.gegevens),
+    ['{"velden":["tekst"]}'],
+  );
+  assert.equal(
+    (await t.asDeelnemerA('GET', `/v1/paginas/${pagina}`)).body.tekst,
+    'Vanuit de editor',
+  );
+  // A text that is masked and not withheld still gets its reference back, for the eigenaar too.
+  const eigenaar = { ...zicht, eigenaar: true };
+  const nooit = () => assert.fail('nothing was withheld');
+  const bron = `Zie [GEHEIM](${D})`;
+  assert.equal(herstelVerwijzingen(`${DICHT}!`, bron, eigenaar, nooit), `[GEHEIM](${D})!`);
+  assert.equal(herstelVerwijzingen('Weg', bron, eigenaar, nooit), 'Weg');
+  // Without somebody to log it there is no replacing.
+  assert.throws(() => herstelVerwijzingen('Weg', slot, eigenaar), /vraag de beheerder/);
+});

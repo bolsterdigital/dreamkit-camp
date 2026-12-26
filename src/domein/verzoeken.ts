@@ -9,7 +9,7 @@
 
 import { all, get, run, type Db, type Row } from '../opslag/db.ts';
 import { conflict, invalid, notFound } from '../errors.ts';
-import { logEvent, type Ctx } from './events.ts';
+import { logEvent, logVervangen, type Ctx } from './events.ts';
 import { plaatsPaginaReactie } from './reacties.ts';
 import { herstelVerwijzingen } from './verwijzingen.ts';
 
@@ -155,7 +155,10 @@ export function zetVerzoekStatus(
 /** Set "Zo begrijp ik het". A new text asks for a new confirmation. */
 export function zetSamenvatting(ctx: Ctx, id: string, tekst: string) {
   const row = verzoekRij(ctx.db, id);
-  const nieuw = herstelVerwijzingen(tekst.trim(), String(row.samenvatting ?? ''), ctx.zicht);
+  const vervangen: string[] = [];
+  const nieuw = herstelVerwijzingen(tekst.trim(), String(row.samenvatting ?? ''), ctx.zicht, () =>
+    vervangen.push('samenvatting'),
+  );
   if (nieuw === (row.samenvatting ?? '')) return;
   // Keep the last version even after a clear, so a later summary cannot reuse it.
   const vorige = String(row.samenvatting_op ?? '');
@@ -167,12 +170,9 @@ export function zetSamenvatting(ctx: Ctx, id: string, tekst: string) {
     op,
     id,
   );
-  logEvent(
-    ctx,
-    'verzoek.samenvatting',
-    { project_id: Number(row.project_id), pagina_id: id },
-    { samenvatting: nieuw ? 'gewijzigd' : 'gewist' },
-  );
+  const refs = { project_id: Number(row.project_id), pagina_id: id };
+  logVervangen(ctx, refs, vervangen);
+  logEvent(ctx, 'verzoek.samenvatting', refs, { samenvatting: nieuw ? 'gewijzigd' : 'gewist' });
 }
 
 /**

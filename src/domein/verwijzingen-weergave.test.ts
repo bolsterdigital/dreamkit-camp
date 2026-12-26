@@ -7,7 +7,9 @@
 //   2. after masking for a reader who opens nothing, the display shows none.
 // The display is the HTML the renderer itself makes (`renderMarkdown` for a comment, `renderPage`
 // for a page with its blocks), not a parser set up to look like it: whatever the renderer comes
-// to do, the mask is held to it.
+// to do, the mask is held to it. An image in a link and a link or image in the label of an image
+// show only their text there, without an address in the HTML; those are taken from the renderer
+// at the moment it writes that text, and count like any other.
 //
 // The other direction, a link the mask reads and the display does not show, costs a text (it is
 // withheld or an edit is refused) and no title; it is not asked here.
@@ -16,9 +18,10 @@
 //   MASKER_ZAAD=7 MASKER_N=40000 node --test src/domein/verwijzingen-weergave.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import MarkdownIt, { type Renderer, type Token } from 'markdown-it';
 import type { Lezer } from '../blocks/index.ts';
 import { leesTekst, renderMarkdown, renderPage } from '../blocks/markdown.ts';
-import { doelVan } from '../blocks/verwijzing.ts';
+import { DICHT, doelVan } from '../blocks/verwijzing.ts';
 import { kopijVoor } from '../taal/kopij.ts';
 import { PUBLIC_URL } from '../testing.ts';
 import { maskeerVerwijzingen, type Zicht } from './verwijzingen.ts';
@@ -238,26 +241,101 @@ const zonderCodes = (s: string) =>
   );
 
 /**
- * The address of every link in this HTML that leads to a page or task and shows a text of its
- * own. A link whose text is only an address of that same page or task shows no title: that is a
- * bare address, which the mask leaves as it stands.
+ * Whether this address leads to a page or task and is shown with a text of its own. A link whose
+ * text is only an address of that same page or task shows no title: that is a bare address, which
+ * the mask leaves as it stands.
  */
-function getoond(html: string): string[] {
+function metEigenTekst(adres: string, tekst: string): boolean {
+  const doel = doelVan(adres, PUBLIC_URL);
+  if (!doel) return false;
+  const zelf = doelVan(tekst, PUBLIC_URL) ?? doelVan(`http://${tekst}`, PUBLIC_URL);
+  return zelf?.soort !== doel.soort || zelf.id !== doel.id;
+}
+
+/** The address of every link in this HTML that `metEigenTekst` holds for. */
+function inHtml(html: string): string[] {
   const adressen: string[] = [];
   for (const [, href, binnen] of html.matchAll(/<a\s[^>]*?href="([^"]*)"[^>]*>(.*?)<\/a>/gs)) {
     const adres = zonderCodes(href!);
-    const doel = doelVan(adres, PUBLIC_URL);
-    if (!doel) continue;
     const tekst = zonderCodes(binnen!.replace(/<[^>]*>/g, '')).trim();
-    const zelf = doelVan(tekst, PUBLIC_URL) ?? doelVan(`http://${tekst}`, PUBLIC_URL);
-    if (zelf?.soort !== doel.soort || zelf.id !== doel.id) adressen.push(adres);
+    if (metEigenTekst(adres, tekst)) adressen.push(adres);
   }
   return adressen;
 }
 
+/** The same for what the renderer showed as text only, filled while it makes the HTML. */
+let alleenTekst: string[] = [];
+/** The texts of the images in the inline text being rendered, in order; none outside of one. */
+let beelden: string[] | undefined;
+const tekenaar = Object.getPrototypeOf(new MarkdownIt().renderer) as Renderer;
+const { renderInline, renderInlineAsText } = tekenaar;
+// One that keeps the method as it was, to ask for a text without it being counted.
+const stil = new MarkdownIt().renderer;
+stil.renderInlineAsText = renderInlineAsText;
+const noteer = (waarde: ReturnType<Token['attrGet']>, tekst: string) => {
+  const adres = String(waarde ?? '');
+  const kaal = tekst.trim();
+  // Without a text the address stands there, and a placeholder holds no title.
+  if (kaal && kaal !== DICHT && metEigenTekst(adres, kaal)) alleenTekst.push(adres);
+};
+/** Inline text: an image in a link gets no `<a>` of its own there. */
+tekenaar.renderInline = function (tokens, options, env) {
+  const buiten = beelden;
+  const teksten: string[] = (beelden = []);
+  const html = renderInline.call(this, tokens, options, env);
+  beelden = buiten;
+  let inLink = false;
+  for (const token of tokens) {
+    if (token.type === 'link_open') inLink = true;
+    else if (token.type === 'link_close') inLink = false;
+    else if (token.type === 'image') {
+      const tekst = teksten.shift();
+      assert.notEqual(tekst, undefined, 'the renderer shows an image without asking for its text');
+      if (inLink) noteer(token.attrGet('src'), tekst!);
+    }
+  }
+  return html;
+};
+/** The label of an image: of what stands in it only the text is shown. */
+tekenaar.renderInlineAsText = function (tokens: Token[], options, env) {
+  const tekst = stil.renderInlineAsText(tokens, options, env);
+  // The table of contents asks for the text of a heading, which is shown as a heading too.
+  if (!beelden) return tekst;
+  beelden.push(tekst);
+  const loop = (label: Token[]) => {
+    for (const [i, token] of label.entries()) {
+      if (token.type === 'link_open') {
+        const eind = label.findIndex(({ type }, j) => j > i && type === 'link_close');
+        const binnen = label.slice(i + 1, eind);
+        noteer(token.attrGet('href'), stil.renderInlineAsText(binnen, options, env));
+      } else if (token.type === 'image') {
+        const binnen = token.children ?? [];
+        noteer(token.attrGet('src'), stil.renderInlineAsText(binnen, options, env));
+        loop(binnen);
+      }
+    }
+  };
+  loop(tokens);
+  return tekst;
+};
+
+/** Every address in this display of a page or task shown with a text of its own. */
+async function getoond(toon: (tekst: string) => Promise<string>, tekst: string) {
+  alleenTekst = [];
+  const links = inHtml(await toon(tekst));
+  return { links, plat: alleenTekst };
+}
+
 test('SAM-157 the mask reads the links the display shows, and after masking no title is left', async (t) => {
   const tekst = generator(reeks(ZAAD));
-  const tel = { metLink: 0, metDefinitie: 0, gemaskeerd: 0, achtergehouden: 0, mis: 0 };
+  const tel = {
+    metLink: 0,
+    metAlleenTekst: 0,
+    metDefinitie: 0,
+    gemaskeerd: 0,
+    achtergehouden: 0,
+    mis: 0,
+  };
   const voorbeelden: string[] = [];
   for (let i = 0; i < N; i++) {
     const bron = tekst();
@@ -265,22 +343,32 @@ test('SAM-157 the mask reads the links the display shows, and after masking no t
     const gemaskeerd = maskeerVerwijzingen(bron, niemand);
     const mis: object[] = [];
     let link = false;
+    let plat = false;
     for (const [wijze, toon] of weergaven) {
-      const toont = getoond(await toon(bron));
-      link ||= toont.length > 0;
+      const toont = await getoond(toon, bron);
+      link ||= toont.links.length > 0;
+      plat ||= toont.plat.length > 0;
       const gelezen = lezing[wijze].map(({ href }) => href);
       const over = [...gelezen];
-      const gemist = toont.filter((href) => {
+      const gelezenAls = (href: string) => {
         const j = over.indexOf(href);
         if (j !== -1) over.splice(j, 1);
-        return j === -1;
-      });
+        return j !== -1;
+      };
+      // A page reads the label of an image as a comment does, and the mask takes both readings.
+      const ookGelezen = wijze === 'pagina' ? lezing.reactie.map(({ href }) => href) : [];
+      const gemist = [
+        ...toont.links.filter((href) => !gelezenAls(href)),
+        ...toont.plat.filter((href) => !gelezenAls(href) && !ookGelezen.includes(href)),
+      ];
       if (gemist.length) mis.push({ nietGelezenAls: wijze, gemist, gelezen });
       // A text the mask left as it is shows what it showed.
-      const blijft = gemaskeerd === bron ? toont : getoond(await toon(gemaskeerd));
+      const na = gemaskeerd === bron ? toont : await getoond(toon, gemaskeerd);
+      const blijft = [...na.links, ...na.plat];
       if (blijft.length) mis.push({ titelBlijftAls: wijze, blijft });
     }
     if (link) tel.metLink++;
+    if (plat) tel.metAlleenTekst++;
     if (lezing.definities.length) tel.metDefinitie++;
     if (gemaskeerd.startsWith('(tekst')) tel.achtergehouden++;
     else if (gemaskeerd !== bron) tel.gemaskeerd++;
@@ -293,6 +381,7 @@ test('SAM-157 the mask reads the links the display shows, and after masking no t
   // The run has to be about something: a display that no longer shows a link as `<a href>` or a
   // generator that lost its aim would let everything above pass.
   assert.ok(tel.metLink > N / 4, JSON.stringify(tel));
+  assert.ok(tel.metAlleenTekst > N / 50, JSON.stringify(tel));
   assert.ok(tel.metDefinitie > N / 20, JSON.stringify(tel));
   assert.ok(tel.gemaskeerd > N / 4, JSON.stringify(tel));
   assert.ok(tel.achtergehouden > N / 400, JSON.stringify(tel));

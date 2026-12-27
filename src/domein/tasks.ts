@@ -20,6 +20,7 @@ import { AAN_ZET, AAN_ZET_SINDS, metBeurt, verlegt, type AanZet, type Beurt } fr
 import { all, get, newId, run, type Db, type Params, type Row } from '../opslag/db.ts';
 import { bundleMailEscalation, escalate } from '../mail/escalations.ts';
 import { conflict, invalid, notFound } from '../errors.ts';
+import { VRAAG_MAX, VRAAG_TE_LANG } from '../api/bodies.ts';
 import { listEvents, localToday, logEvent, logVervangen, type Ctx } from './events.ts';
 import { memberOf, owner } from './people.ts';
 import { findProject } from './projects.ts';
@@ -372,6 +373,10 @@ export function patchTask(ctx: Ctx, id: string, patch: TaskPatch) {
     herstelVerwijzingen(nieuw, oud, ctx.zicht, () => vervangen.push(veld));
   const beschrijving = herstel(patch.beschrijving, next.beschrijving, 'beschrijving');
   const vraag = herstel(patch.vraag, next.vraag ?? '', 'vraag');
+  // Counted as it is stored (SAM-147), and only when it changes: a longer one from before this
+  // rule is no reason to refuse an edit of another field.
+  if (vraag && vraag !== next.vraag && vraag.length > VRAAG_MAX)
+    throw invalid(`vraag: ${VRAAG_TE_LANG}`, 'vraag');
   const changed: Record<string, unknown> = {};
   if (patch.titel !== undefined && patch.titel !== next.titel) {
     changed.titel = { van: next.titel, naar: patch.titel };

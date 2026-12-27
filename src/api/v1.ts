@@ -16,7 +16,9 @@ import {
   PersonRef,
   Text,
   Title,
+  VRAAG_INVOER_MAX,
   VRAAG_MAX,
+  VRAAG_TE_LANG,
   WebUrl,
 } from './bodies.ts';
 import {
@@ -241,15 +243,17 @@ export const PaginaQuery = z
   })
   .strict();
 /** What a task asks, in one line (SAM-141); null or left out shows the title. */
-export const TaakVraag = z
-  .string()
-  .trim()
-  .min(1, 'mag niet leeg zijn')
-  .max(VRAAG_MAX, `is te lang: hooguit ${VRAAG_MAX} tekens`)
-  .regex(/^[^\r\n\u2028\u2029]*$/, 'past op één regel')
-  .describe(
-    `Wat je van de toegewezene vraagt, in één regel van hooguit ${VRAAG_MAX} tekens; dit leest hij op zijn lijst. Verplicht als een agent een taak aan iemand toewijst.`,
-  );
+const taakVraag = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1, 'mag niet leeg zijn')
+    .max(max, VRAAG_TE_LANG)
+    .regex(/^[^\r\n\u2028\u2029]*$/, 'past op één regel')
+    .describe(
+      `Wat je van de toegewezene vraagt, in één regel van hooguit ${VRAAG_MAX} tekens; dit leest hij op zijn lijst. Verplicht als een agent een taak aan iemand toewijst.`,
+    );
+export const TaakVraag = taakVraag(VRAAG_MAX);
 export const NewTask = z
   .object({
     project: Slug,
@@ -272,7 +276,11 @@ export const VraagBody = NewTask.pick({
 }).strict();
 export const PatchTask = NewTask.omit({ project: true })
   .partial()
-  .extend({ revisie: z.number().int().positive().optional() })
+  .extend({
+    // patchTask counts the question itself, with the hidden references back in it.
+    vraag: taakVraag(VRAAG_INVOER_MAX).nullish(),
+    revisie: z.number().int().positive().optional(),
+  })
   .strict();
 export const UitstelBody = z.object({ deadline: IsoDate, tekst: Text.trim().min(1) }).strict();
 export const BehandelUitstelBody = z

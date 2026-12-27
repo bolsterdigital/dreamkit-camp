@@ -65,6 +65,8 @@ export const plaatshouder = ({ soort, id }: Verwijzing) => `[${DICHT}](/${soort}
 export const vervangPlaatshouders = (tekst: string, door: (doel: Verwijzing) => string) =>
   tekst.replace(PLAATSHOUDER, (_, soort: 'b' | 't', id: string) => door({ soort, id }));
 
+export const heeftPlaatshouder = (tekst: string) => tekst.search(PLAATSHOUDER) >= 0;
+
 /** A masked text shown as it is, without Markdown: a placeholder reads as `label`. */
 export const leesbareVerwijzingen = (tekst: string, label: string) =>
   vervangPlaatshouders(tekst, () => label);

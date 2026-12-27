@@ -479,6 +479,8 @@ export const NIET_ALS_TOOL: Record<string, string> = {
   'GET /paginas/:id/reacties/:reactie/afbeelding': 'binaire bijlage via de app of eigenaar-API',
   'PATCH /organisaties/:id{[0-9]+}':
     'bepaalt of taaktekst naar een taalmodel buiten Camp gaat; alleen via de eigenaar-API of CLI',
+  'POST /personen/:persoon/ontkoppelen':
+    'beheerhandeling na het verwijderen van een Dreamkit ID, niet terug te draaien; alleen via de eigenaar-API of CLI',
   'PUT /personen/:persoon/profieltaal':
     'beheerimport uit een gecontroleerd Dreamkit ID-profiel via de eigenaar-API of CLI',
 };

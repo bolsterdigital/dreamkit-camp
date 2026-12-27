@@ -319,7 +319,8 @@ const PROEF_ADRES = /^jaapstronks\+proef-[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?@bure
  * The person a Dreamkit ID login is. Known subject: that person, whatever the mail address
  * or organisation says now. Otherwise the first login links the person with this mail
  * address, but only if Dreamkit ID vouches for the address (email_verified): an unverified
- * address could be anyone's. A person already linked to another subject is not taken over.
+ * address could be anyone's. A person already linked to another subject is not taken over,
+ * and a subject the owner unlinked never links again (unlinkPerson).
  *
  * An account from `Dreamkit Proef` links only a test address (SAM-90): whoever holds that
  * organisation's key can make an account with any address, marked verified, and would
@@ -333,6 +334,9 @@ export function personForLogin(ctx: Ctx, claims: LoginClaims): Row {
     claims.subject,
   );
   if (linked) return linked;
+  // An unlinked ID (unlinkPerson) stays refused, also with the address of the person it was.
+  if (get(ctx.db, 'SELECT 1 FROM ontkoppelde_ids WHERE subject = ?', claims.subject))
+    throw forbidden(NO_ACCESS);
   // Before the lookup, so the answer does not say whether an unverified address is known here.
   if (!claims.emailVerified)
     throw forbidden(
@@ -364,6 +368,45 @@ export function personForLogin(ctx: Ctx, claims: LoginClaims): Row {
     claims.subject,
   );
   logEvent({ ...ctx, actor: `persoon:${id}` }, 'persoon.gekoppeld', { persoon_id: id });
+  return findPerson(ctx.db, id);
+}
+
+/**
+ * Take the Dreamkit ID off a person, for when that account was deleted (SAM-131): Camp does not
+ * hear of it, and the ID of a deleted account may be free to choose for whoever manages users.
+ * Their sessions end, their grants for Dash and Claude go, and the ID is refused for good. The
+ * person, their work, memberships and mail stay; a first login with another ID and the same
+ * confirmed address links them again (personForLogin).
+ */
+export function unlinkPerson(ctx: Ctx, ref: number | string): Row {
+  const person = findPerson(ctx.db, ref);
+  const id = Number(person.id);
+  if (person.subject === null)
+    throw conflict(`${person.naam} is niet gekoppeld aan een Dreamkit ID`);
+  // The flag needs a linked ID (patchPerson); left on, it would go to the next login.
+  if (person.eigenaar === 1)
+    throw conflict(
+      `${person.naam} is eigenaar; haal de vlag eerst weg (samen persoon wijzig ${id} --eigenaar nee)`,
+    );
+  run(
+    ctx.db,
+    'INSERT INTO ontkoppelde_ids (subject, persoon_id, ontkoppeld_op) VALUES (?, ?, ?)',
+    person.subject as string,
+    id,
+    ctx.now,
+  );
+  // The trigger dash_machtigingen_subject (migration 014) revokes the Dash grants. The profile
+  // language stays, for the mail; it goes once another ID links.
+  run(
+    ctx.db,
+    `UPDATE personen SET subject = NULL, profielnaam = NULL, profielfoto = NULL,
+       profiel_subject = NULL, profiel_issuer = NULL, profiel_gezien_op = NULL, gewijzigd = ?
+     WHERE id = ?`,
+    ctx.now,
+    id,
+  );
+  run(ctx.db, 'DELETE FROM mcp_grants WHERE persoon = ?', id);
+  logEvent(ctx, 'persoon.ontkoppeld', { persoon_id: id });
   return findPerson(ctx.db, id);
 }
 

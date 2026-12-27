@@ -104,6 +104,7 @@ import {
   removeMember,
   ROLLEN,
   setMember,
+  unlinkPerson,
 } from '../domein/people.ts';
 import {
   createProject,
@@ -540,6 +541,10 @@ export function v1App(opts: V1Options) {
     const patch = await body(c, PatchPerson);
     return c.json(personView(write(c, (ctx) => patchPerson(ctx, c.req.param('persoon'), patch))));
   });
+
+  app.post('/personen/:persoon/ontkoppelen', (c) =>
+    c.json(personView(write(c, (ctx) => unlinkPerson(ctx, c.req.param('persoon'))))),
+  );
 
   app.put('/personen/:persoon/profieltaal', async (c) => {
     const id = z

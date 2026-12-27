@@ -355,6 +355,24 @@ test('samen persoon wijzig --eigenaar: one person, and the CLI then acts as that
   }
 });
 
+test('samen persoon ontkoppel: takes the Dreamkit ID off a person, once', async () => {
+  const person = await json(['persoon', 'nieuw', '--naam', 'Weg', '--email', 'weg@example.org']);
+  personForLogin(
+    { db, now: new Date().toISOString(), actor: '' },
+    { subject: 'sub-weg', email: person.email, emailVerified: true, org: ORG },
+  );
+  const done = await samen(['persoon', 'ontkoppel', 'weg@example.org']);
+  assert.equal(done.code, 0, done.stderr);
+  assert.equal(
+    done.stdout,
+    `persoon ${person.id} Weg <weg@example.org> is ontkoppeld van Dreamkit ID\n`,
+  );
+  const again = await samen(['persoon', 'ontkoppel', String(person.id)]);
+  assert.equal(again.code, 1);
+  assert.equal(again.stderr, 'Weg is niet gekoppeld aan een Dreamkit ID');
+  assert.equal((await samen(['persoon', 'ontkoppel'])).code, 2);
+});
+
 test('CLI imports a Dreamkit ID profile snapshot by person ID', async () => {
   const person = await json(['persoon', 'nieuw', '--naam', 'Proef', '--email', 'taal@example.org']);
   const command = [

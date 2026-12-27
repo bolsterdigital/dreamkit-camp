@@ -21,6 +21,8 @@ const USAGE = `gebruik: samen <onderwerp> <actie> [opties] [--json]
   samen persoon importeer-profieltaal <id> --subject S --gezien-op TIJD [--locale TAAL] [--email E]
   samen persoon wijzig <id|email> [--naam N] [--email E] [--digest aan|uit]
                        [--mail aan|uit] [--pauze-tot YYYY-MM-DD|geen] [--eigenaar ja|nee]
+  samen persoon ontkoppel <id|email>         na het verwijderen van iemands Dreamkit ID: dat id komt
+                                            er nooit meer in; een nieuw id met hetzelfde adres wel
   samen lid toevoegen <project> <persoon> [--rol beheerder|deelnemer] | lijst <project>
   samen lid verwijderen <project> <persoon>
   samen pagina nieuw <project> --titel T [--soort briefing|notitie|plan|idee]
@@ -487,6 +489,11 @@ async function main(): Promise<void> {
         personLine,
       );
     }
+
+    case 'persoon ontkoppel':
+      return print(await api('POST', `/v1/personen/${enc(need(a1, 'persoon'))}/ontkoppelen`), (p) =>
+        console.log(`persoon ${p.id} ${p.naam} <${p.email}> is ontkoppeld van Dreamkit ID`),
+      );
 
     case 'lid toevoegen':
       return print(

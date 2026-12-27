@@ -6,7 +6,8 @@
 //
 // No server-side session store: the cookie says which person, which Dreamkit ID subject and
 // until when. Each request checks that the person still exists and still has that subject,
-// so unlinking a person ends their sessions.
+// so unlinking a person ends their sessions, for good: that subject never links again
+// (unlinkPerson in people.ts).
 
 import type { Context } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';

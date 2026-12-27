@@ -640,12 +640,15 @@ export function herstelVerwijzingen<T extends string | null | undefined>(
   return hersteld as T & string;
 }
 
+/** A reference as `zonderTitels` writes it, with its number. */
+export const NEUTRAAL = /\[@REF(\d+)\]\(\/[bt]\/REF\1\)/g;
+
 /**
  * A text for the translation model, which one steers with the text itself and whose answer is
- * shared by every reader: each reference as `[@REF1](/b/<id>)`, without its title, whoever may
- * open it. `vulIn` gives a translation the references back as this reader may see them, or
- * nothing when not each of them stands in it once, with its own target. Undefined for a text
- * that cannot be stripped.
+ * shared by every reader: each reference as `[@REF1](/b/REF1)`, without its title or its id,
+ * whoever may open it. The model rewrote an id that starts with zeros (SAM-129). `vulIn` gives a
+ * translation the references back as this reader may see them, or nothing when not each of them
+ * stands in it once, with its own address. Undefined for a text that cannot be stripped.
  */
 export function zonderTitels(source: string, basis: string) {
   const niemand: Zicht = { basis, leest: () => false };
@@ -673,15 +676,22 @@ export function zonderTitels(source: string, basis: string) {
     bronnen.map((bron) => ({ ...bron, raw: opEenRegel(bron.raw) })),
     basis,
   );
-  const heel = (vertaald: string) => refs.every((ref) => vertaald.split(ref).length === 2);
-  if (tekst === ACHTERGEHOUDEN || kopie || !heel(tekst)) return undefined;
+  if (tekst === ACHTERGEHOUDEN || kopie) return undefined;
+  // The mask reads its result again and knows a reference by its id, so that goes out last.
+  const neutraal = los.map(({ doel }, i) => `[@REF${i + 1}](/${doel.soort}/REF${i + 1})`);
+  const naarModel = tekst.replace(/\[@REF(\d+)\]\(\/[bt]\/[0-9a-f]{7}\)/g, (ref, nr) =>
+    refs[nr - 1] === ref ? neutraal[nr - 1]! : ref,
+  );
+  const heel = (vertaald: string) => neutraal.every((ref) => vertaald.split(ref).length === 2);
+  // Somebody can have written one of these, with either address: no telling them apart.
+  if (!heel(naarModel)) return undefined;
   return {
-    tekst,
+    tekst: naarModel,
     heel,
     vulIn: (vertaald: string, zicht: Zicht) =>
       heel(vertaald)
-        ? vertaald.replace(/\[@REF(\d+)\]\(\/[bt]\/[0-9a-f]{7}\)/g, (ref, nr) => {
-            if (refs[nr - 1] !== ref) return ref;
+        ? vertaald.replace(NEUTRAAL, (ref, nr) => {
+            if (neutraal[nr - 1] !== ref) return ref;
             // The target decides, not a reading of the text. The mask is for what stands inside.
             const { doel, bron } = los[nr - 1]!;
             return zicht.leest(doel) ? maskeerVerwijzingen(bron, zicht) : plaatshouder(doel);

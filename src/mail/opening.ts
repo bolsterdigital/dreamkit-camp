@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
-import { zonderTitels } from '../domein/verwijzingen.ts';
+import { NEUTRAAL, zonderTitels } from '../domein/verwijzingen.ts';
 import { all, type Db, type Row } from '../opslag/db.ts';
 import type { Taal } from '../taal/profieltaal.ts';
 import { deadlinePhrase } from './mailtext.ts';
@@ -93,11 +93,13 @@ const zichtbaar = (s: string) =>
     .normalize('NFKC')
     .replace(/\p{Cf}/gu, '');
 
+const VERWIJZING = new RegExp(`!?${NEUTRAAL.source}`, 'g');
+
 /** A text of a task as it may leave Camp; undefined when its references cannot be taken out. */
 function kaal(tekst: string, basis: string, namen: RegExp): string | undefined {
   const zonder = zonderTitels(tekst, basis);
   if (!zonder) return undefined;
-  return zichtbaar(zonder.tekst.replace(/!?\[@REF\d+\]\(\/[bt]\/[0-9a-f]{7}\)/g, '(link)'))
+  return zichtbaar(zonder.tekst.replace(VERWIJZING, '(link)'))
     .replace(/\S*@\S*/gu, '(address)')
     .replace(/\b(?:https?:|www\.)\S*/giu, '(link)')
     .replace(namen, '(name)')

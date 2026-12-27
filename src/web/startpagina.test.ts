@@ -272,3 +272,31 @@ test('the task form takes the question of one line, and may leave it empty', asy
   assert.equal(lang.status, 422);
   assert.match(lang.text, /De vraag past in één regel van hooguit 140 tekens|hooguit 140 tekens/);
 });
+
+test('SAM-159 every field the task form shows can go with a question to the owner', async () => {
+  const t = await world();
+  const { deelnemerB } = t.people;
+  await t.owner('PATCH', '/v1/personen/' + deelnemerB.id, { eigenaar: true });
+  const { text } = await t.deelnemerA.get('/p/a/taak');
+  const formulier = text.match(/<form[^>]*taakformulier[\s\S]*?<\/form>/)![0];
+  // As the browser sends it: each named field, the empty ones too.
+  const velden = Object.fromEntries(
+    [...formulier.matchAll(/<(?:input|textarea|select)[^>]*? name="([^"]+)"/g)].map((m) => [
+      m[1]!,
+      '',
+    ]),
+  );
+  assert.ok('vraag' in velden && 'voor' in velden);
+  for (const vraag of ['', 'Welke datum geldt?']) {
+    const res = await t.deelnemerA.post('/p/a/taak', {
+      ...velden,
+      voor: 'vraag',
+      titel: 'Projectvraag',
+      vraag,
+    });
+    assert.equal(res.status, 303, res.text);
+    const taak = await t.owner('GET', '/v1/taken/' + res.headers.get('location')!.slice(3, 10));
+    assert.equal(taak.body.vraag, vraag || null);
+    assert.equal(taak.body.toegewezen_aan.id, deelnemerB.id);
+  }
+});

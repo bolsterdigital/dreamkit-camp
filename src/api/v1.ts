@@ -269,6 +269,7 @@ export const NewTask = z
   .strict();
 export const VraagBody = NewTask.pick({
   titel: true,
+  vraag: true,
   beschrijving: true,
   pagina: true,
   deadline: true,

@@ -36,7 +36,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { html, raw } from 'hono/html';
 import type { HtmlEscapedString } from 'hono/utils/html';
-import { TEXT_MAX, VRAAG_MAX } from '../api/bodies.ts';
+import { TEXT_MAX, VRAAG_INVOER_MAX, VRAAG_MAX } from '../api/bodies.ts';
 import { bundledDreamkitCatalog, dreamkitMenu } from './dreamkit-menu.ts';
 import { dashGrants, revokeDashGrant, startDashGrant } from '../api/dash.ts';
 import { refusalField, Refusal } from '../errors.ts';
@@ -89,7 +89,7 @@ import { werkidentiteit } from './werkidentiteit.ts';
 import { werkVersiePad, paginaOpslagRoutes } from './pagina-opslaan.ts';
 import { startpagina } from './startpagina.ts';
 import { makerOf } from '../meldingen/meldingen.ts';
-import { CITAAT_DICHT, leesbareVerwijzingen } from '../blocks/verwijzing.ts';
+import { CITAAT_DICHT, heeftPlaatshouder, leesbareVerwijzingen } from '../blocks/verwijzing.ts';
 import {
   mentionMarkdown,
   mentionPositions,
@@ -3175,7 +3175,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
             type="text"
             name="vraag"
             id="taak-vraag"
-            maxlength="${VRAAG_MAX}"
+            maxlength="${heeftPlaatshouder(invoer.vraag) ? VRAAG_INVOER_MAX : VRAAG_MAX}"
             aria-describedby="taak-vraag-hint"
             value="${invoer.vraag}"
           />

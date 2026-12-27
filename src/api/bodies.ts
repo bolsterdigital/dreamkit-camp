@@ -25,6 +25,13 @@ export const Text = z
   .max(TEXT_MAX, 'is te lang: hooguit 100.000 tekens');
 /** The most a task's question of one line holds (SAM-141). */
 export const VRAAG_MAX = 140;
+export const VRAAG_TE_LANG = `is te lang: hooguit ${VRAAG_MAX} tekens`;
+/**
+ * The most an edited question may hold as sent (SAM-147). Its writer has a placeholder for each
+ * reference they may not open, up to three times as long as the reference itself; the limit
+ * above counts once the references are back (tasks.ts).
+ */
+export const VRAAG_INVOER_MAX = 3 * VRAAG_MAX;
 export const Title = z.string().trim().min(1, 'mag niet leeg zijn').max(500);
 
 // External links are stored, never fetched. Reject credentials and parser repairs.

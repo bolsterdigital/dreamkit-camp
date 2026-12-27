@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { all, get } from '../opslag/db.ts';
+import { all, get, run } from '../opslag/db.ts';
 import { createMailer } from '../mail/mailer.ts';
-import { LINK_SECRET, PUBLIC_URL, twoProjects } from '../testing.ts';
+import { LINK_SECRET, PUBLIC_URL, twoProjects, webPages } from '../testing.ts';
 import { memoryTransport } from '../mail/transport.ts';
 
 async function camp() {
@@ -354,4 +354,101 @@ test('a queued digest retries with its other tasks only after an extension reque
   const bericht = mem.sent.filter((m) => m.to.email === 'deel-a@example.org').at(-1)!.text;
   assert.match(bericht, /De andere taak/);
   assert.doesNotMatch(bericht, /Taak voor deelnemer A/);
+});
+
+test('SAM-147 the length of the question counts with the hidden references back in it', async () => {
+  const t = await webPages();
+  const dicht = `[@niet beschikbaar](/b/${t.ids.conceptA})`;
+  // A question with a reference its own maker may not open; `titel` sets how long it is stored.
+  const maak = async (vraag: string) => {
+    const res = await t.asDeelnemerA('POST', '/v1/taken', { project: 'a', titel: 'T', vraag });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body.id as string;
+  };
+  const opgeslagen = (id: string) =>
+    get(t.db, 'SELECT vraag, titel, revisie FROM taken WHERE id = ?', id)!;
+  // As the browser does it: what stands in the form goes back.
+  const formulier = async (id: string) => {
+    const { text } = await t.deelnemerA.get(`/t/${id}/bewerken`);
+    const veld = text.match(/name="vraag"[^>]*?maxlength="(\d+)"[^>]*?value="([^"]*)"/)!;
+    return {
+      max: Number(veld[1]),
+      vraag: veld[2]!,
+      revisie: text.match(/revisie" value="(\d+)/)![1]!,
+    };
+  };
+  const bewaar = (id: string, vraag: string, revisie: string, titel = 'T') =>
+    t.deelnemerA.post(`/t/${id}/bewerken`, {
+      titel,
+      vraag,
+      beschrijving: '',
+      deadline: '',
+      revisie,
+    });
+
+  // Stored 140, shown longer: the placeholder is longer than the reference.
+  const kort = `[@X](/b/${t.ids.conceptA})`;
+  const vol = 'x'.repeat(139 - kort.length) + ` ${kort}`;
+  assert.equal(vol.length, 140);
+  const id = await maak(vol);
+  const gezien = await formulier(id);
+  assert.equal(gezien.vraag, vol.replace(kort, dicht));
+  assert.ok(gezien.vraag.length > 140 && gezien.max >= gezien.vraag.length);
+  const heel = await bewaar(id, gezien.vraag, gezien.revisie, 'Andere titel');
+  assert.equal(heel.status, 303, heel.text);
+  assert.equal(opgeslagen(id).vraag, vol);
+  assert.equal(opgeslagen(id).titel, 'Andere titel');
+  // An edit of the same length is fine, one character more is not, in the form and in the API.
+  const { revisie } = await formulier(id);
+  const anders = gezien.vraag.replace('x', 'y');
+  assert.equal((await bewaar(id, anders, revisie)).status, 303);
+  assert.equal(opgeslagen(id).vraag, vol.replace('x', 'y'));
+  const voor = opgeslagen(id);
+  const teLang = await bewaar(id, `x${anders}`, String(voor.revisie));
+  assert.equal(teLang.status, 422);
+  assert.match(teLang.text, /hooguit 140 tekens/);
+  assert.ok(teLang.text.includes(`value="x${anders}"`));
+  const api = await t.asDeelnemerA('PATCH', `/v1/taken/${id}`, { vraag: `x${anders}` });
+  assert.equal(api.status, 422);
+  assert.equal(api.body.error, 'vraag: is te lang: hooguit 140 tekens');
+  assert.deepEqual(opgeslagen(id), voor);
+
+  // Shown shorter than stored: 140 as sent is not 140 as stored.
+  const lang = `[@${'G'.repeat(80)}](/b/${t.ids.conceptA})`;
+  const ander = await maak(`Zie ${lang}`);
+  const vul = (tot: number) => `Zie ${dicht} ${'x'.repeat(tot - lang.length - 5)}`;
+  assert.ok(vul(141).length < 140);
+  const over = await t.asDeelnemerA('PATCH', `/v1/taken/${ander}`, { vraag: vul(141) });
+  assert.equal(over.status, 422);
+  assert.doesNotMatch(JSON.stringify(over.body), /GG/);
+  assert.equal(
+    (await t.asDeelnemerA('PATCH', `/v1/taken/${ander}`, { vraag: vul(140) })).status,
+    200,
+  );
+  assert.equal(String(opgeslagen(ander).vraag).length, 140);
+});
+
+test('SAM-147 without a hidden reference 140 stays the limit, for every writer', async () => {
+  const t = await webPages();
+  const id = t.ids.taakA;
+  for (const schrijver of [t.asBeheerderA, t.owner, t.asAgentA]) {
+    const zet = (vraag: string) => schrijver('PATCH', `/v1/taken/${id}`, { vraag });
+    assert.equal((await zet('x'.repeat(140))).status, 200);
+    for (const lengte of [141, 420, 421, 5000]) {
+      const res = await zet('y'.repeat(lengte));
+      assert.equal(res.status, 422, String(lengte));
+      assert.equal(res.body.error, 'vraag: is te lang: hooguit 140 tekens');
+    }
+    assert.equal((await zet('kort')).status, 200);
+  }
+  assert.match(
+    (await t.beheerderA.get(`/t/${id}/bewerken`)).text,
+    /name="vraag"[^>]*maxlength="140"/,
+  );
+  // One that is too long from before this rule holds back no edit of something else.
+  const oud = 'z'.repeat(200);
+  run(t.db, 'UPDATE taken SET vraag = ? WHERE id = ?', oud, id);
+  const res = await t.asBeheerderA('PATCH', `/v1/taken/${id}`, { titel: 'Nieuw', vraag: oud });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.vraag, oud);
 });

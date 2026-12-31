@@ -37,7 +37,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { html, raw } from 'hono/html';
 import type { HtmlEscapedString } from 'hono/utils/html';
 import { TEXT_MAX, VRAAG_INVOER_MAX, VRAAG_MAX } from '../api/bodies.ts';
-import { bundledDreamkitCatalog, dreamkitMenu } from './dreamkit-menu.ts';
+import { inlogkaartVoor, kaleKopbalk, kopbalk } from './kopbalk.ts';
+import { linkerkolom } from './kolom.ts';
 import { dashGrants, revokeDashGrant, startDashGrant } from '../api/dash.ts';
 import { refusalField, Refusal } from '../errors.ts';
 import { tx, type Db } from '../opslag/db.ts';
@@ -63,7 +64,7 @@ import {
   type Rol,
 } from '../toegang/access.ts';
 import type { Lezer, TaakView } from '../blocks/index.ts';
-import { CSS } from './stijl.ts';
+import { CSS, stijlVersie } from './stijl.ts';
 import { inboxScript, inboxAsset, passageScript } from './browserscripts.ts';
 import {
   nieuwVerzoekFormulier,
@@ -237,7 +238,7 @@ export function webApp(opts: WebOptions) {
       : webCsp;
   const app = new Hono();
   // The stylesheet's URL changes with its content, so a deploy never meets an old copy.
-  const cssVersion = cssVersion_();
+  const cssVersion = stijlVersie();
 
   // ------------------------------------------------------------------ formatting
 
@@ -392,26 +393,16 @@ export function webApp(opts: WebOptions) {
     const stand = me && (await ask(me, 'GET', '/mijn-meldingen/stand'));
     const aantal = (stand && stand.body.ongelezen) ?? 0;
     const woorden = kopij();
-    const instellingen = html`<a
-      class="knop knop-stil"
-      href="${settingsPath}"
-      aria-current="${
+    const instellingen = {
+      pad: settingsPath,
+      stand:
         c.req.path === settingsPath
-          ? 'page'
+          ? ('page' as const)
           : settingsPages.includes(c.req.path)
-            ? 'location'
-            : 'false'
-      }"
-      >${tekstVoor('settings')}</a
-    >`;
-    const uitloggen = html`<form method="post" action="/auth/uitloggen">
-      <button type="submit" class="knop knop-stil">${tekstVoor('signOut')}</button>
-    </form>`;
-    const wisselaar = dreamkitMenu(woorden.taal, bundledDreamkitCatalog);
-    const stip = html`<span class="inbox-badge" ${aantal ? '' : 'hidden'}
-      ><span class="sr-inbox">${aantal}</span
-      ><span class="sr-only"> ${tekstVoor('inboxUnread')}</span></span
-    >`;
+            ? ('location' as const)
+            : undefined,
+    };
+    const kolom = me && (await linkerkolom(c, me, { ask, tekstVoor, instellingen }));
     return c.html(
       html`<!doctype html>
         <html lang="${woorden.taal}">
@@ -435,58 +426,24 @@ export function webApp(opts: WebOptions) {
           <body data-camp-persoon="${me?.persoon ?? ''}" data-camp-status="${status}">
             ${c.get('campWerk') ? html`<span hidden data-camp-werk="${c.get('campWerk')}"></span>` : ''}
             <a class="skip" href="#inhoud">${tekstVoor('skip')}</a>
-            <header class="kop dreamkit-menu__host">
-              <a class="merk" href="/">Camp</a>
-              ${wisselaar}
-              ${
-                me
-                  ? html`<div class="acties">
-                      <span class="wie">${identiteit}</span>
-                      <div class="inbox-nav">
-                        <a
-                          id="meldingen-link"
-                          class="knop knop-stil"
-                          href="/meldingen"
-                          aria-controls="meldingen-paneel"
-                          >${tekstVoor('inbox')} ${stip}</a
-                        >
-                        <section
-                          hidden
-                          id="meldingen-paneel"
-                          aria-label="${tekstVoor('inbox')}"
-                          data-fout="${tekstVoor('inboxError')}"
-                        >
-                          <div class="inbox-paneel-kop">
-                            <h2>${tekstVoor('inbox')}</h2>
-                            <button class="knop knop-stil" type="button">
-                              ${tekstVoor('inboxClose')}
-                            </button>
-                          </div>
-                          <div id="meldingen-inhoud"></div>
-                          <div class="inbox-acties">
-                            <a class="knop knop-stil" href="/meldingen">${tekstVoor('inboxAll')}</a>
-                            <div id="meldingen-acties"></div>
-                          </div>
-                        </section>
-                      </div>
-                      ${instellingen} ${uitloggen}
-                      <details class="camp-menu">
-                        <summary class="knop knop-stil">
-                          ${tekstVoor('campMenu')}<span class="menu-stip">${stip}</span>
-                        </summary>
-                        <div class="camp-menu-inhoud">
-                          <div class="menu-identiteit">${identiteit}</div>
-                          <a class="knop knop-stil menu-inbox" href="/meldingen"
-                            >${tekstVoor('inbox')}</a
-                          >
-                          ${instellingen} ${uitloggen}
-                        </div>
-                      </details>
-                    </div>`
-                  : ''
-              }
-            </header>
-            <main id="inhoud" tabindex="-1">${body}</main>
+            ${
+              me && identiteit
+                ? kopbalk(woorden.taal, tekstVoor, {
+                    naam: String(person?.naam ?? ''),
+                    identiteit,
+                    ongelezen: aantal,
+                    instellingen,
+                  })
+                : kaleKopbalk(woorden.taal)
+            }
+            ${
+              kolom
+                ? html`<div class="dreamkit-with-column">
+                    ${kolom}
+                    <main id="inhoud" tabindex="-1">${body}</main>
+                  </div>`
+                : html`<main id="inhoud" tabindex="-1">${body}</main>`
+            }
           </body>
         </html>`,
       status as 200,
@@ -497,30 +454,20 @@ export function webApp(opts: WebOptions) {
       c,
       tekstVoor('notFound'),
       me,
-      html`<h1>${tekstVoor('notFound')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('notFound')}</h1>
         <p>${tekstVoor('notFoundDetail')}</p>
         <p><a href="/">${tekstVoor('toTasks')}</a></p>`,
       404,
     );
 
-  const loginLink = (terug: string) =>
-    loginEnabled
-      ? html`<p>
-          <a class="knop" href="/auth/login?terug=${encodeURIComponent(terug)}"
-            >${tekstVoor('signInWithId')}</a
-          >
-        </p>`
-      : html`<p>${tekstVoor('signInUnavailable')}</p>`;
-
+  const inlogkaart = inlogkaartVoor(tekstVoor, loginEnabled);
   /** Not (or no longer) logged in, where a redirect would lose what was typed. */
   const loggedOut = (c: Context, terug: string) =>
     layout(
       c,
       tekstVoor('signIn'),
       null,
-      html`<h1>${tekstVoor('signedOut')}</h1>
-        <p>${tekstVoor('signInReturn')}</p>
-        ${loginLink(terug)}`,
+      inlogkaart(tekstVoor('signedOut'), tekstVoor('signInReturn'), terug),
       401,
     );
 
@@ -534,17 +481,7 @@ export function webApp(opts: WebOptions) {
   const gedeeldeLink = (c: Context, terug: string) => {
     const titel = 'Dreamkit Camp';
     const omschrijving = tekstVoor('sharedLink');
-    return layout(
-      c,
-      titel,
-      null,
-      html`<h1>${titel}</h1>
-        <p>${omschrijving}</p>
-        ${loginLink(terug)}`,
-      200,
-      false,
-      omschrijving,
-    );
+    return layout(c, titel, null, inlogkaart(titel, omschrijving, terug), 200, false, omschrijving);
   };
   // ------------------------------------------------------------------ the API
   /** The members of a project answer, id → name (of others the access layer gives no more). */
@@ -583,7 +520,7 @@ export function webApp(opts: WebOptions) {
       c,
       tekstVoor('notAllowed'),
       me,
-      html`<h1>${tekstVoor('notAllowed')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('notAllowed')}</h1>
         <p>${tekstVoor('campOnly')}</p>`,
       403,
     );
@@ -626,7 +563,7 @@ export function webApp(opts: WebOptions) {
       c,
       tekstVoor('forbidden'),
       me,
-      html`<h1>${tekstVoor('cannotEdit')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('cannotEdit')}</h1>
         <p>${webFout(403, reden.charAt(0).toUpperCase() + reden.slice(1))}.</p>
         <p><a href="${terug}">${tekstVoor('back')}</a></p>`,
       403,
@@ -727,7 +664,7 @@ export function webApp(opts: WebOptions) {
           c,
           tekstVoor('tooLarge'),
           null,
-          html`<h1>${tekstVoor('tooLarge')}</h1>
+          html`<h1 class="dreamkit-title">${tekstVoor('tooLarge')}</h1>
             <p>${tekstVoor('requestTooLarge')}</p>`,
           422,
         );
@@ -740,7 +677,7 @@ export function webApp(opts: WebOptions) {
       c,
       tekstVoor('failed'),
       null,
-      html`<h1>${tekstVoor('failed')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('failed')}</h1>
         <p>${tekstVoor('tryLater')}</p>`,
       500,
     );
@@ -859,7 +796,7 @@ export function webApp(opts: WebOptions) {
       ? html`<form method="post" action="/meldingen/gelezen">
           <input type="hidden" name="tot" value="${data.tot}" /><button
             type="submit"
-            class="knop knop-stil"
+            class="knop dreamkit-button"
           >
             ${tekstVoor('inboxMark')}
           </button>
@@ -890,7 +827,7 @@ export function webApp(opts: WebOptions) {
         );
       const filterLink = (only: boolean) =>
         html`<a
-          class="knop knop-stil"
+          class="knop dreamkit-button"
           aria-current="${unread === only ? 'page' : 'false'}"
           href="${only ? '/meldingen?filter=ongelezen' : '/meldingen'}"
           >${tekstVoor(only ? 'inboxUnread' : 'inboxFilterAll')}</a
@@ -899,14 +836,14 @@ export function webApp(opts: WebOptions) {
         c,
         tekstVoor('inbox'),
         me,
-        html`<h1>${tekstVoor('inbox')}</h1>
+        html`<h1 class="dreamkit-title">${tekstVoor('inbox')}</h1>
           <div class="inbox-acties inbox-werkbalk">
             <nav class="acties inbox-filters" aria-label="${tekstVoor('inbox')}">
               ${filterLink(false)}${filterLink(true)}
             </nav>
             ${inboxMarkeren(res.body)}
           </div>
-          ${inboxItems(res.body)}${res.body.volgende ? html`<a class="knop knop-stil" href="/meldingen?voor=${res.body.volgende}${unread ? '&filter=ongelezen' : ''}">${tekstVoor('inboxOlder')}</a>` : ''}`,
+          ${inboxItems(res.body)}${res.body.volgende ? html`<a class="knop dreamkit-button" href="/meldingen?voor=${res.body.volgende}${unread ? '&filter=ongelezen' : ''}">${tekstVoor('inboxOlder')}</a>` : ''}`,
       );
     });
   app.use(
@@ -1018,11 +955,13 @@ export function webApp(opts: WebOptions) {
 ${err?.tekst ?? k.tekst}</textarea>
               ${meldtVinkje(meldt, err ? !!err.meldt : k.beurt === 'meldt')}
               <div class="knoppen">
-                <button class="knop">${tekstVoor('draftPlace')}</button>
-                <button class="knop knop-stil" formaction="${url}/opslaan">
+                <button class="knop dreamkit-button dreamkit-button--primary">
+                  ${tekstVoor('draftPlace')}
+                </button>
+                <button class="knop dreamkit-button" formaction="${url}/opslaan">
                   ${tekstVoor('draftSave')}
                 </button>
-                <button class="knop knop-stil" formnovalidate formaction="${url}/verwijderen">
+                <button class="knop dreamkit-button" formnovalidate formaction="${url}/verwijderen">
                   ${tekstVoor('draftDelete')}
                 </button>
               </div>
@@ -1123,7 +1062,7 @@ ${text}</textarea>`;
           ${writable ? reactieAfbeeldingVeld(SCREENSHOT_MIB[isSessionOwner(db, me) ? 'eigenaar' : 'deelnemer'], tekstVoor) : ''}
           ${namen === 'na-publiceren' ? html`<p class="hint">${tekstVoor('mentionsAfterPublishing')}</p>` : ''}
           ${meldtVinkje(beurt.meldt, nieuw?.meldt)}
-          ${writable ? html`<button class="knop" type="submit">${tekstVoor('postComment')}</button>` : ''}
+          ${writable ? html`<button class="knop dreamkit-button dreamkit-button--primary" type="submit">${tekstVoor('postComment')}</button>` : ''}
         </form>`
       : html`<p>${tekstVoor('commentsAfterPublishing')}</p>`;
   };
@@ -1181,7 +1120,7 @@ ${text}</textarea>`;
                           <summary>${tekstVoor('editComment')}</summary>
                           <form class="formulier" method="post" action="${url}/bewerken">
                             ${reactieVeld('reactie-bewerken-' + r.id, tekstVoor('commentText'), err?.tekst ?? r.tekst, err)}
-                            ${editable ? html`<div class="knoppen"><button class="knop">${tekstVoor('saveComment')}</button><button class="knop knop-stil" formnovalidate formaction="${url}/intrekken">${tekstVoor('withdrawComment')}</button></div>` : ''}
+                            ${editable ? html`<div class="knoppen"><button class="knop dreamkit-button dreamkit-button--primary">${tekstVoor('saveComment')}</button><button class="knop dreamkit-button" formnovalidate formaction="${url}/intrekken">${tekstVoor('withdrawComment')}</button></div>` : ''}
                           </form>
                         </details>`
                       : ''
@@ -1201,7 +1140,9 @@ ${text}</textarea>`;
     html`<form method="post" action="/t/${t.id}/uitstel-behandelen">
       <input type="hidden" name="verzoek" value="${t.uitstel.id}" />
       ${overzicht ? html`<input type="hidden" name="overzicht" value="1" />` : ''}
-      <button class="knop" type="submit">${tekstVoor('acceptExtension')}</button>
+      <button class="knop dreamkit-button dreamkit-button--primary" type="submit">
+        ${tekstVoor('acceptExtension')}
+      </button>
     </form>`;
   const isEigenTaak = (t: Json, me: Person) =>
     eigenTaak({ ...t, toegewezen_aan: t.toegewezen_aan?.id }, me.actor, me.persoon);
@@ -1398,13 +1339,18 @@ ${typed('afhandelen')}</textarea>
             <div class="knoppen">
               ${
                 gesloten
-                  ? html`<button type="submit" class="knop">${tekstVoor('reopen')}</button>`
-                  : html`${beheerder ? html`<button type="submit" class="knop">${tekstVoor('complete')}</button>` : ''}
+                  ? html`<button
+                      type="submit"
+                      class="knop dreamkit-button dreamkit-button--primary"
+                    >
+                      ${tekstVoor('reopen')}
+                    </button>`
+                  : html`${beheerder ? html`<button type="submit" class="knop dreamkit-button dreamkit-button--primary">${tekstVoor('complete')}</button>` : ''}
                       ${
                         t.status === 'klaar_gemeld' && (beheerder || zelf)
                           ? html`<button
                               type="submit"
-                              class="knop knop-stil"
+                              class="knop dreamkit-button"
                               formaction="/t/${t.id}/heropenen"
                             >
                               ${tekstVoor('reopen')}
@@ -1413,7 +1359,7 @@ ${typed('afhandelen')}</textarea>
                       }
                       <button
                         type="submit"
-                        class="knop knop-stil"
+                        class="knop dreamkit-button"
                         formaction="/t/${t.id}/vervallen"
                       >
                         ${tekstVoor('dropTask')}
@@ -1471,7 +1417,7 @@ ${typed('afhandelen')}</textarea>
           ${fout('volgen')}
           <input type="hidden" name="volgen" value="${volgStand!.volgt ? 'uit' : 'aan'}" />
           <p>${tekstVoor(volgStand!.volgt ? 'followingTask' : 'notFollowingTask')}</p>
-          <button type="submit" class="knop knop-stil">
+          <button type="submit" class="knop dreamkit-button">
             ${tekstVoor(volgStand!.volgt ? 'unfollowTask' : 'followTask')}
           </button>
         </form>`
@@ -1507,7 +1453,7 @@ ${typed('klaar-melden')}</textarea>
                   value="${form?.aanleverlink ?? ''}"
                   ${linkFout ? invalid('klaar-melden') : ''}
                 />
-                <button type="submit" class="knop">
+                <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
                   ${!beheerder && zelf ? tekstVoor('complete') : tekstVoor('reportDone')}
                 </button>
               </form>
@@ -1545,7 +1491,9 @@ ${typed('klaar-melden')}</textarea>
                       required
                     >
 ${typed('uitstel')}</textarea>
-                    <button type="submit" class="knop knop-stil">${tekstVoor('postReply')}</button>
+                    <button type="submit" class="knop dreamkit-button">
+                      ${tekstVoor('postReply')}
+                    </button>
                   </form>`
               : ''
           }
@@ -1567,7 +1515,9 @@ ${typed('uitstel')}</textarea>
               <label for="uitstel-tekst">${tekstVoor('whyExtension')}</label>
               <textarea name="tekst" id="uitstel-tekst" rows="3" maxlength="${TEXT_MAX}" required>
 ${typed('uitstel')}</textarea>
-              <button type="submit" class="knop">${tekstVoor('requestExtension')}</button>
+              <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
+                ${tekstVoor('requestExtension')}
+              </button>
             </form>
           </section>`
         : '';
@@ -1576,13 +1526,13 @@ ${typed('uitstel')}</textarea>
       c,
       titel,
       me,
-      html`<p class="meta">
+      html`<p class="meta kruimel">
           <a href="/">${tekstVoor('dashboard')}</a> ${projectLink(t.project, project)}
         </p>
         ${melding ? html`<p class="meta">${tekstVoor(melding)}</p>` : ''}
-        <h1${taalAttribuut}>${titel}</h1>
+        <h1 class="dreamkit-title" ${taalAttribuut}>${titel}</h1>
         ${notice ? html`<p class="stand" role="status">${notice}</p>` : ''} ${loose}
-        ${kanBewerken ? html`<p><a class="knop knop-stil" href="/t/${t.id}/bewerken">${tekstVoor('editTask')}</a></p>` : ''}
+        ${kanBewerken ? html`<p><a class="knop dreamkit-button" href="/t/${t.id}/bewerken">${tekstVoor('editTask')}</a></p>` : ''}
         ${vraag ? beurt : ''}
         <dl class="gegevens">
           <div>
@@ -1591,7 +1541,9 @@ ${typed('uitstel')}</textarea>
           </div>
           <div>
             <dt>${tekstVoor('forPerson')}</dt>
-            <dd>${t.toegewezen_aan ? persoonMetAvatar(t.toegewezen_aan.id, t.toegewezen_aan.naam) : tekstVoor('unassignedValue')}</dd>
+            <dd>
+              ${t.toegewezen_aan ? persoonMetAvatar(t.toegewezen_aan.id, t.toegewezen_aan.naam) : tekstVoor('unassignedValue')}
+            </dd>
           </div>
           ${
             t.aan_zet === 'maker'
@@ -1843,13 +1795,13 @@ ${typed('uitstel')}</textarea>
       c,
       p.naam,
       me,
-      html`<p class="meta"><a href="/">${tekstVoor('dashboard')}</a></p>
-        <h1>${p.naam}</h1>
+      html`<p class="meta kruimel"><a href="/">${tekstVoor('dashboard')}</a></p>
+        <h1 class="dreamkit-title">${p.naam}</h1>
         ${p.status === 'gearchiveerd' ? html`<p class="meta">${tekstVoor('archivedProject')}</p>` : ''}
-        <nav aria-label="${tekstVoor('inProject')}" class="acties">
-          <a class="knop knop-stil" href="#paginas">${tekstVoor('pages')}</a
-          ><a class="knop knop-stil" href="#open-kop">${tekstVoor('tasks')}</a>
-          <a class="knop knop-stil" href="/p/${slug}/verzoeken">${tekstVoor('requests')}</a>
+        <nav aria-label="${tekstVoor('inProject')}" class="acties projectnav">
+          <a class="knop dreamkit-button" href="#paginas">${tekstVoor('pages')}</a
+          ><a class="knop dreamkit-button" href="#open-kop">${tekstVoor('tasks')}</a>
+          <a class="knop dreamkit-button" href="/p/${slug}/verzoeken">${tekstVoor('requests')}</a>
         </nav>
         ${
           isSessionOwner(db, me)
@@ -1859,7 +1811,7 @@ ${typed('uitstel')}</textarea>
                 <form method="post" action="/p/${slug}/status">
                   <button
                     type="submit"
-                    class="knop knop-stil"
+                    class="knop dreamkit-button"
                     name="status"
                     value="${p.status === 'actief' ? 'gearchiveerd' : 'actief'}"
                   >
@@ -1872,7 +1824,7 @@ ${typed('uitstel')}</textarea>
         <div class="kolommen projectkolommen">
           <section aria-labelledby="open-kop">
             <h2 id="open-kop">${tekstVoor('openTasks')}</h2>
-            ${p.status === 'actief' ? html`<p><a class="knop" href="/p/${slug}/taak">${tekstVoor('newTask')}</a></p>` : ''}
+            ${p.status === 'actief' ? html`<p><a class="knop dreamkit-button dreamkit-button--primary" href="/p/${slug}/taak">${tekstVoor('newTask')}</a></p>` : ''}
             ${
               perPersoon.length
                 ? perPersoon.map(
@@ -1897,7 +1849,11 @@ ${typed('uitstel')}</textarea>
           </section>
           <section aria-labelledby="paginas">
             <h2 id="paginas">${tekstVoor('pages')}</h2>
-            <p><a class="knop" href="/p/${slug}/nieuw">${tekstVoor('newPage')}</a></p>
+            <p>
+              <a class="knop dreamkit-button dreamkit-button--primary" href="/p/${slug}/nieuw"
+                >${tekstVoor('newPage')}</a
+              >
+            </p>
             ${
               (prive.status === 200 && prive.body.length) ||
               (werk.status === 200 && werk.body.length)
@@ -2085,7 +2041,7 @@ ${form?.status === 409 ? '' : (form?.citaat ?? '')}</textarea>
         >
 ${form?.tekst ?? ''}</textarea>
         ${mentionParts(id, namen, form?.vermeldingen)}
-        <button class="knop">
+        <button class="knop dreamkit-button dreamkit-button--primary">
           ${tekstVoor(versie === undefined ? 'postComment' : 'passageStart')}
         </button>
       </div>
@@ -2208,7 +2164,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
             ? html`<form class="knoppen" method="post" action="${rowUrl}/status">
                 ${acties.map(
                   (status) =>
-                    html`<button class="knop knop-stil" name="status" value="${status}">
+                    html`<button class="knop dreamkit-button" name="status" value="${status}">
                       ${tekstVoor(status === 'open' ? 'passageReopen' : status === 'opgelost' ? 'passageResolve' : 'passageArchive')}
                     </button>`,
                 )}
@@ -2290,7 +2246,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
                     value="${zoekterm}"
                   />
                   <p class="hint">${tekstVoor('passageSearchBeforeWriting')}</p>
-                  <button type="submit" class="knop knop-stil">
+                  <button type="submit" class="knop dreamkit-button">
                     ${tekstVoor('passageSearch')}
                   </button>
                   ${zoekterm && !namen.length ? html`<p class="hint">${tekstVoor('passageNoNames')}</p>` : ''}
@@ -2454,11 +2410,11 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
       c,
       b.titel,
       me,
-      html`<p class="meta">
+      html`<p class="meta kruimel">
           <a href="/">${tekstVoor('dashboard')}</a> ${projectLink(b.project, project)}
         </p>
         ${b.soort === 'verzoek' ? html`<p class="meta"><a href="/p/${b.project}/verzoeken">${tekstVoor('requests')}</a></p>` : ''}
-        <h1 id="pagina-titel-lezen">${b.titel}</h1>
+        <h1 class="dreamkit-title leestitel" id="pagina-titel-lezen">${b.titel}</h1>
         <p class="meta">
           ${htmlVoor('pageUpdated', soortLabel(b.soort), auteur, moment(String(b.gewijzigd)), paginaStatus(b))}
           ${publiekRegel(b, leden, tekstVoor)}
@@ -2466,8 +2422,8 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
         ${
           magWijzigen
             ? html`<div class="acties pagina-acties">
-                <a class="knop knop-stil" href="/b/${b.id}/bewerken">${tekstVoor('edit')}</a>
-                <a class="knop knop-stil" href="/b/${b.id}/versies"
+                <a class="knop dreamkit-button" href="/b/${b.id}/bewerken">${tekstVoor('edit')}</a>
+                <a class="knop dreamkit-button" href="/b/${b.id}/versies"
                   >${tekstVoor('earlierVersions')}</a
                 >
               </div>`
@@ -2479,7 +2435,12 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
                   <a id="passage-opener" href="#passage-aanmaken">${tekstVoor('passageRespond')}</a>
                 </p>
                 <div id="passage-selectie-houder" hidden>
-                  <button type="button" class="knop" id="passage-selectie" disabled>
+                  <button
+                    type="button"
+                    class="knop dreamkit-button dreamkit-button--primary"
+                    id="passage-selectie"
+                    disabled
+                  >
                     ${tekstVoor('passageSelected')}
                   </button>
                 </div>`
@@ -2520,7 +2481,9 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
         ${
           project.status === 200 && project.body.status === 'actief'
             ? html`<p>
-                <a class="knop" href="/p/${b.project}/taak?pagina=${b.id}"
+                <a
+                  class="knop dreamkit-button dreamkit-button--primary"
+                  href="/p/${b.project}/taak?pagina=${b.id}"
                   >${tekstVoor('newTask')}</a
                 >
               </p>`
@@ -2811,7 +2774,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
       ask,
       layout,
       notFoundPage,
-      loginLink,
+      inlogkaart,
       tekstVoor,
       htmlVoor,
       overzichtslink,
@@ -2891,7 +2854,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
       titel,
       me,
       html`<p class="meta"><a href="/p/${slug}">${project.body.naam}</a></p>
-        <h1>${titel}</h1>
+        <h1 class="dreamkit-title">${titel}</h1>
         ${await inhoud()}`,
       status,
     );
@@ -2979,7 +2942,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
       c,
       tekstVoor('notAllowed'),
       r.me,
-      html`<h1>${tekstVoor('notAllowed')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('notAllowed')}</h1>
         <p>${antwoordFout(res)}</p>
         <p><a href="${pad}">${tekstVoor('back')}</a></p>`,
       res.status,
@@ -3010,7 +2973,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
         tekstVoor('versionsOf', b.titel),
         me,
         html`<p class="meta"><a href="/b/${id}">${b.titel}</a></p>
-          <h1>${tekstVoor('earlierVersions')}</h1>
+          <h1 class="dreamkit-title">${tekstVoor('earlierVersions')}</h1>
           ${
             geschiedenis.body.length
               ? html`<ul class="lijst">
@@ -3040,16 +3003,18 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
           <a href="/b/${id}">${b.titel}</a> ·
           <a href="${overzicht}">${tekstVoor('earlierVersions')}</a>
         </p>
-        <h1>${v.titel}</h1>
+        <h1 class="dreamkit-title leestitel">${v.titel}</h1>
         <p class="meta">${htmlVoor('earlierVersionAt', moment(v.tijd))}</p>
         ${tekstEnKlaarAls(tekst)}
         <p>${tekstVoor('restoreHint')}</p>
         <div class="acties pagina-acties">
           <form method="post" action="${pad}">
             <input type="hidden" name="gewijzigd" value="${b.gewijzigd}" />
-            <button type="submit" class="knop">${tekstVoor('restoreVersion')}</button>
+            <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
+              ${tekstVoor('restoreVersion')}
+            </button>
           </form>
-          <a class="knop knop-stil" href="${overzicht}">${tekstVoor('backToVersions')}</a>
+          <a class="knop dreamkit-button" href="${overzicht}">${tekstVoor('backToVersions')}</a>
         </div>`,
     );
   };
@@ -3078,7 +3043,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
       c,
       tekstVoor('restoreVersion'),
       r.me,
-      html`<h1>${tekstVoor('restoreVersion')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('restoreVersion')}</h1>
         <p class="fout">${gewijzigd ? antwoordFout(res) : res.body.error}</p>
         <p><a href="${pad}">${tekstVoor('viewEarlierVersion')}</a></p>`,
       res.status,
@@ -3146,7 +3111,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
             >${bewerken ? t.titel : pagina ? pagina.body.titel : project.body.naam}</a
           >
         </p>
-        <h1>${title}</h1>
+        <h1 class="dreamkit-title">${title}</h1>
         <form method="post" action="${action}" class="formulier taakformulier">
           ${fout ? html`<p class="fout" role="alert">${antwoordFout(fout)}</p>` : ''}
           ${
@@ -3230,10 +3195,10 @@ ${invoer.beschrijving}</textarea>
               : ''
           }
           <div class="knoppen">
-            <button type="submit" class="knop">
+            <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
               ${bewerken ? tekstVoor('saveChanges') : tekstVoor('createTask')}
             </button>
-            <a class="knop knop-stil" href="${annuleren}">${tekstVoor('cancel')}</a>
+            <a class="knop dreamkit-button" href="${annuleren}">${tekstVoor('cancel')}</a>
           </div>
         </form>`,
       fout?.status ?? 200,
@@ -3404,7 +3369,7 @@ ${invoer.beschrijving}</textarea>
       c,
       tekstVoor('settings'),
       me,
-      html`<h1>${tekstVoor('settings')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('settings')}</h1>
         <ul>
           <li><a href="${mailPath}">${tekstVoor('mailSettings')}</a></li>
           ${dashAccess(me).zichtbaar ? html`<li><a href="${dashPath}">${tekstVoor('dashAccess')}</a></li>` : ''}
@@ -3434,7 +3399,7 @@ ${invoer.beschrijving}</textarea>
         c,
         tekstVoor('dashAccess'),
         me,
-        html`<h1>${tekstVoor('pageForbidden')}</h1>`,
+        html`<h1 class="dreamkit-title">${tekstVoor('pageForbidden')}</h1>`,
         404,
       );
     return layout(
@@ -3443,7 +3408,7 @@ ${invoer.beschrijving}</textarea>
       me,
       html`
         ${backToSettings()}
-        <h1>${tekstVoor('dashAccess')}</h1>
+        <h1 class="dreamkit-title">${tekstVoor('dashAccess')}</h1>
         <p>${tekstVoor('dashAccessHint')}</p>
         ${options.error ? html`<p class="fout" role="alert">${options.error.message}</p>` : ''}
         ${
@@ -3460,7 +3425,12 @@ ${invoer.beschrijving}</textarea>
                 />`
             : eigenaar
               ? html`<form method="post" action="${dashPath}">
-                  <button class="knop" type="submit" name="actie" value="koppelen">
+                  <button
+                    class="knop dreamkit-button dreamkit-button--primary"
+                    type="submit"
+                    name="actie"
+                    value="koppelen"
+                  >
                     ${tekstVoor('createPairCode')}
                   </button>
                 </form>`
@@ -3479,7 +3449,12 @@ ${invoer.beschrijving}</textarea>
                       </p>
                       <form method="post" action="${dashPath}">
                         <input type="hidden" name="machtiging" value="${grant.id}" />
-                        <button class="knop knop-stil" type="submit" name="actie" value="intrekken">
+                        <button
+                          class="knop dreamkit-button"
+                          type="submit"
+                          name="actie"
+                          value="intrekken"
+                        >
                           ${htmlVoor('revokeGrant', String(grant.id))}
                         </button>
                       </form>
@@ -3501,7 +3476,13 @@ ${invoer.beschrijving}</textarea>
     bodyLimit({
       maxSize: MAX_LINK_FORM_BYTES,
       onError: (c) =>
-        layout(c, tekstVoor('tooLarge'), null, html`<h1>${tekstVoor('formTooLarge')}</h1>`, 422),
+        layout(
+          c,
+          tekstVoor('tooLarge'),
+          null,
+          html`<h1 class="dreamkit-title">${tekstVoor('formTooLarge')}</h1>`,
+          422,
+        ),
     }),
   );
   page('POST', dashPath, async (c) => {
@@ -3550,7 +3531,7 @@ ${invoer.beschrijving}</textarea>
       tekstVoor('mailSettings'),
       me,
       html`${backToSettings()}
-        <h1>${tekstVoor('mailSettings')}</h1>
+        <h1 class="dreamkit-title">${tekstVoor('mailSettings')}</h1>
         <p>${tekstVoor('mailSettingsHint')} ${tekstVoor('inboxMailHint')}</p>
         ${c.req.query('opgeslagen') === '1' && !error ? html`<p class="stand" role="status">${tekstVoor('mailSettingsSaved')}</p>` : ''}
         ${
@@ -3599,7 +3580,9 @@ ${invoer.beschrijving}</textarea>
                 </div>`
               : ''
           }
-          <button type="submit" class="knop">${tekstVoor('saveMailSettings')}</button>
+          <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
+            ${tekstVoor('saveMailSettings')}
+          </button>
         </form>`,
       error ? 422 : 200,
     );
@@ -3616,7 +3599,13 @@ ${invoer.beschrijving}</textarea>
     bodyLimit({
       maxSize: MAX_LINK_FORM_BYTES,
       onError: (c) =>
-        layout(c, tekstVoor('tooLarge'), null, html`<h1>${tekstVoor('formTooLarge')}</h1>`, 422),
+        layout(
+          c,
+          tekstVoor('tooLarge'),
+          null,
+          html`<h1 class="dreamkit-title">${tekstVoor('formTooLarge')}</h1>`,
+          422,
+        ),
     }),
   );
   page('POST', mailPath, async (c) => {
@@ -3663,7 +3652,7 @@ ${invoer.beschrijving}</textarea>
       c,
       tekstVoor('unknownLink'),
       null,
-      html`<h1>${tekstVoor('linkInvalid')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('linkInvalid')}</h1>
         <p>${htmlVoor('linkInvalidDetail', EIGENAAR)}</p>
         <p><a href="/">${tekstVoor('toTasks')}</a></p>`,
       404,
@@ -3679,7 +3668,7 @@ ${invoer.beschrijving}</textarea>
       c,
       tekstVoor('pauseTitle'),
       null,
-      html`<h1>${tekstVoor('pauseHeading')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('pauseHeading')}</h1>
         <p>${htmlVoor('pauseDetail', EIGENAAR)} ${tekstVoor('inboxMailHint')}</p>
         ${
           person.snooze_tot && String(person.snooze_tot) >= today()
@@ -3699,7 +3688,9 @@ ${invoer.beschrijving}</textarea>
                 >`,
             )}
           </fieldset>
-          <button type="submit" class="knop">${tekstVoor('pause')}</button>
+          <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
+            ${tekstVoor('pause')}
+          </button>
         </form>`,
       200,
     );
@@ -3715,7 +3706,7 @@ ${invoer.beschrijving}</textarea>
         c,
         tekstVoor('pauseTitle'),
         null,
-        html`<h1>${tekstVoor('pauseTitle')}</h1>
+        html`<h1 class="dreamkit-title">${tekstVoor('pauseTitle')}</h1>
           <p>${tekstVoor('choosePauseLength')}</p>
           <p>
             <a href="${linkAction('pauzeren', c.req.query('t') ?? '')}">${tekstVoor('back')}</a>
@@ -3735,7 +3726,7 @@ ${invoer.beschrijving}</textarea>
       c,
       tekstVoor('paused'),
       null,
-      html`<h1>${tekstVoor('paused')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('paused')}</h1>
         <p>${htmlVoor('pauseConfirmed', day(tot))}</p>
         <p><a href="/">${tekstVoor('toTasks')}</a></p>`,
       200,
@@ -3750,7 +3741,7 @@ ${invoer.beschrijving}</textarea>
         c,
         'Afgemeld',
         null,
-        html`<h1>${tekstVoor('alreadyUnsubscribed')}</h1>
+        html`<h1 class="dreamkit-title">${tekstVoor('alreadyUnsubscribed')}</h1>
           <p>
             ${tekstVoor('unsubscribedDetail')}
             <a href="/mailinstellingen">${tekstVoor('mailSettings')}</a>.
@@ -3763,10 +3754,12 @@ ${invoer.beschrijving}</textarea>
       c,
       tekstVoor('unsubscribe'),
       null,
-      html`<h1>${tekstVoor('unsubscribeHeading')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('unsubscribeHeading')}</h1>
         <p>${htmlVoor('unsubscribeHint', EIGENAAR)}</p>
         <form method="post" action="${linkAction('afmelden', token)}" class="formulier">
-          <button type="submit" class="knop">${tekstVoor('unsubscribe')}</button>
+          <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
+            ${tekstVoor('unsubscribe')}
+          </button>
         </form>
         <p>
           ${tekstVoor('preferPause')}
@@ -3789,7 +3782,7 @@ ${invoer.beschrijving}</textarea>
       c,
       'Afgemeld',
       null,
-      html`<h1>${tekstVoor('unsubscribed')}</h1>
+      html`<h1 class="dreamkit-title">${tekstVoor('unsubscribed')}</h1>
         <p>
           ${tekstVoor('unsubscribedDetail')}
           <a href="/mailinstellingen">${tekstVoor('mailSettings')}</a>.
@@ -3799,49 +3792,6 @@ ${invoer.beschrijving}</textarea>
   });
 
   return app;
-}
-
-/** The stylesheet's content hash, for its URL (computed on first use: CSS is defined below). */
-let cssHash = '';
-const cssVersion_ = () => (cssHash ||= createHash('sha256').update(CSS).digest('hex').slice(0, 10));
-
-/**
- * A refusal outside the pages (the login callback) as a page: same look and headers as the
- * pages, the API's one line as the text, and a way back.
- */
-export function refusalPage(c: Context, status: number, message: string) {
-  const titel = status === 403 ? 'Geen toegang' : 'Inloggen mislukt';
-  const tekst = message.charAt(0).toUpperCase() + message.slice(1) + '.';
-  c.header(
-    'Content-Security-Policy',
-    "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-  );
-  c.header('X-Robots-Tag', 'noindex, nofollow');
-  c.header('X-Content-Type-Options', 'nosniff');
-  c.header('Referrer-Policy', 'same-origin');
-  c.header('Cache-Control', 'no-store');
-  return c.html(
-    html`<!doctype html>
-      <html lang="nl">
-        <head>
-          <meta charset="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <meta name="robots" content="noindex, nofollow" />
-          <title>${titel} · Camp</title>
-          <link rel="stylesheet" href="/stijl.css?v=${cssVersion_()}" />
-          <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-        </head>
-        <body>
-          <header class="kop"><a class="merk" href="/">Camp</a></header>
-          <main>
-            <h1>${titel}</h1>
-            <p>${tekst}</p>
-            <p><a href="/">Naar de startpagina</a></p>
-          </main>
-        </body>
-      </html>`,
-    status as 401 | 403,
-  );
 }
 
 // A tent, for "setting up camp" (camp.dreamkit.eu), in the accent colour of the stylesheet.

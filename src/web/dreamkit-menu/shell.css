@@ -1,0 +1,443 @@
+/* The shared Dreamkit shell, v1 (DKP-139, DKP-140): bar, page title, button, sign-in card,
+   left column. Load it after menu.css. A service serves its own copy of both files and
+   brings the fonts itself. How to use it: docs/reference/dreamkit-menu/README.md in
+   dreamkit-portal. */
+
+/* 1. Tokens. Dark is opt-in: only a page with .sl-theme-dark on a parent gets it. */
+:root {
+  --dreamkit-bar-height: 56px;
+  --dreamkit-font-title:
+    'Bricolage Grotesque', 'Bricolage Grotesque Variable', system-ui, sans-serif;
+
+  --dreamkit-canvas: #f8fafc;
+  --dreamkit-surface: #ffffff;
+  --dreamkit-hover: #f1f5f9;
+  --dreamkit-active: #e2e8f0;
+  --dreamkit-ink: #0f172a;
+  --dreamkit-ink-soft: #475569;
+  --dreamkit-line: #d5dae4;
+  --dreamkit-button-border: #aab2c5;
+
+  --dreamkit-action: #1c2d6e;
+  --dreamkit-action-hover: #14224f;
+  --dreamkit-action-active: #0a1230;
+  --dreamkit-action-text: #ffffff;
+  --dreamkit-link: #2949ad;
+  --dreamkit-focus: #2949ad;
+
+  /* The row or choice you are on. */
+  --dreamkit-tint: #e4e8f5;
+  --dreamkit-tint-text: #1c2d6e;
+}
+
+/* In the dark a darker tint of the action drops below Lc 75 (APCA), so hover and
+   pressed get lighter. */
+.sl-theme-dark {
+  --dreamkit-canvas: #0f172a;
+  --dreamkit-surface: #1e293b;
+  --dreamkit-hover: #334155;
+  --dreamkit-active: #475569;
+  --dreamkit-ink: #f8fafc;
+  --dreamkit-ink-soft: #e2e8f0;
+  --dreamkit-line: #334155;
+  --dreamkit-button-border: #64748b;
+
+  --dreamkit-action: #c3cffc;
+  --dreamkit-action-hover: #dbe3ff;
+  --dreamkit-action-active: #edf1ff;
+  --dreamkit-action-text: #0a1230;
+  --dreamkit-link: #dbe3ff;
+  --dreamkit-focus: #b4c3ff;
+
+  --dreamkit-tint: #2b3654;
+  --dreamkit-tint-text: #e0e7ff;
+}
+
+/* 2. Bar: one row from 320px. What does not fit moves to a panel, in the service itself,
+   with @container dreamkit-bar. Only very large text on a phone may still wrap. */
+.dreamkit-bar {
+  container: dreamkit-bar / inline-size;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 0.75rem;
+  box-sizing: border-box;
+  min-block-size: var(--dreamkit-bar-height);
+  padding: 4px 1rem;
+  border-block-end: 1px solid var(--dreamkit-line);
+  background: var(--dreamkit-surface);
+  color: var(--dreamkit-ink);
+}
+
+.dreamkit-bar__start,
+.dreamkit-bar__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0.5rem;
+}
+
+.dreamkit-bar__end {
+  margin-inline-start: auto;
+}
+
+.dreamkit-bar .dreamkit-menu__brand {
+  color: var(--dreamkit-ink);
+  font-family: var(--dreamkit-font-title);
+}
+
+.dreamkit-bar .dreamkit-menu summary.dreamkit-menu__trigger {
+  border-color: var(--dreamkit-button-border);
+  border-radius: 6px;
+}
+
+/* A quiet button in the bar: no border, a surface on hover. */
+.dreamkit-bar__button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dreamkit-bar__button:hover {
+    background: var(--dreamkit-hover);
+    text-decoration: none;
+  }
+}
+
+.dreamkit-bar__button:active {
+  background: var(--dreamkit-active);
+}
+
+.dreamkit-bar__button:focus-visible {
+  outline: 2px solid var(--dreamkit-focus);
+  outline-offset: -3px;
+}
+
+@media (max-width: 640px) {
+  .dreamkit-bar {
+    column-gap: 0.25rem;
+    padding-inline: 0.5rem;
+  }
+
+  .dreamkit-bar__start,
+  .dreamkit-bar__end {
+    column-gap: 0.25rem;
+  }
+}
+
+/* The narrowest phones: the words stay, the pattern goes. */
+@container dreamkit-bar (max-width: 22em) {
+  .dreamkit-menu__grid {
+    display: none;
+  }
+
+  .dreamkit-menu summary.dreamkit-menu__trigger,
+  .dreamkit-bar__button {
+    padding-inline: 0.45rem;
+  }
+}
+
+/* 3. Page title. */
+.dreamkit-title {
+  margin: 0;
+  color: var(--dreamkit-ink);
+  font-family: var(--dreamkit-font-title);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  overflow-wrap: break-word;
+}
+
+@media (min-width: 768px) {
+  .dreamkit-title {
+    font-size: 1.875rem;
+  }
+}
+
+/* 4. Button: white with a thin border, or filled for the main action. It takes the text
+   size of its surroundings. In a row the whole button moves to the next line. */
+.dreamkit-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  box-sizing: border-box;
+  min-inline-size: max-content;
+  min-block-size: 44px;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--dreamkit-button-border);
+  border-radius: 6px;
+  background: var(--dreamkit-surface);
+  color: var(--dreamkit-ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.dreamkit-button--primary {
+  border-color: var(--dreamkit-action);
+  background: var(--dreamkit-action);
+  color: var(--dreamkit-action-text);
+}
+
+/* Alone on its line: the label may wrap between words. */
+.dreamkit-button--wrap {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+@media (hover: hover) {
+  .dreamkit-button:not(:disabled):hover {
+    background: var(--dreamkit-hover);
+    text-decoration: none;
+  }
+
+  .dreamkit-button--primary:not(:disabled):hover {
+    border-color: var(--dreamkit-action-hover);
+    background: var(--dreamkit-action-hover);
+  }
+}
+
+.dreamkit-button:not(:disabled):active {
+  background: var(--dreamkit-active);
+}
+
+.dreamkit-button--primary:not(:disabled):active {
+  border-color: var(--dreamkit-action-active);
+  background: var(--dreamkit-action-active);
+}
+
+.dreamkit-button:focus-visible {
+  outline: 2px solid var(--dreamkit-focus);
+  outline-offset: 2px;
+}
+
+.dreamkit-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* 5. Sign-in: the bar, and below it one card near the top. */
+.dreamkit-login {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: center;
+  box-sizing: border-box;
+  padding: clamp(2rem, 12vh, 8rem) 1rem 2rem;
+  background: var(--dreamkit-canvas);
+}
+
+.dreamkit-login__card {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 26rem;
+  padding: 2rem clamp(1rem, 6vw, 1.75rem);
+  border: 1px solid var(--dreamkit-line);
+  border-radius: 12px;
+  background: var(--dreamkit-surface);
+  color: var(--dreamkit-ink);
+  text-align: center;
+}
+
+.dreamkit-login__text {
+  margin: 0.75rem 0 1.5rem;
+  color: var(--dreamkit-ink-soft);
+  text-wrap: balance;
+}
+
+.dreamkit-login__card .dreamkit-button {
+  inline-size: 100%;
+}
+
+.dreamkit-login__help {
+  margin: 1.25rem 0 0;
+  color: var(--dreamkit-ink-soft);
+  font-size: 0.875rem;
+}
+
+.dreamkit-login__help a {
+  color: var(--dreamkit-link);
+  text-decoration: underline;
+}
+
+.dreamkit-login__help a:focus-visible {
+  outline: 2px solid var(--dreamkit-focus);
+  outline-offset: 2px;
+}
+
+/* 6. Left column: beside the content from 1024px, below that a drawer under the bar that
+   the service opens with .is-open. A bar that grows with very large text is higher than
+   its token; the service then sets --dreamkit-column-top to the measured height. */
+.dreamkit-with-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dreamkit-column {
+  position: fixed;
+  z-index: 5;
+  inset-block: var(--dreamkit-column-top, var(--dreamkit-bar-height)) 0;
+  inset-inline-start: 0;
+  display: none;
+  box-sizing: border-box;
+  inline-size: min(100%, 20rem);
+  padding: 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-inline-end: 1px solid var(--dreamkit-line);
+  background: var(--dreamkit-surface);
+  color: var(--dreamkit-ink);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+/* The shadow dims the page beside the drawer; the clip keeps it off the bar. */
+.dreamkit-column.is-open {
+  display: block;
+  box-shadow: 0 0 0 100vmax rgb(15 23 42 / 45%);
+  clip-path: inset(0 -100vmax 0 0);
+}
+
+@media (min-width: 1024px) {
+  .dreamkit-with-column {
+    grid-template-columns: min(16rem, 32vw) minmax(0, 1fr);
+  }
+
+  .dreamkit-column,
+  .dreamkit-column.is-open {
+    position: sticky;
+    z-index: auto;
+    inset-block: var(--dreamkit-column-top, var(--dreamkit-bar-height)) auto;
+    display: block;
+    align-self: start;
+    inline-size: auto;
+    block-size: calc(100dvh - var(--dreamkit-column-top, var(--dreamkit-bar-height)));
+    box-shadow: none;
+    clip-path: none;
+  }
+}
+
+.dreamkit-column ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dreamkit-column__group:not(:first-child) {
+  margin-block-start: 0.75rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--dreamkit-line);
+}
+
+/* A label, not a row: small capitals close to the rows they name, so that nobody
+   takes it for a link. Colour alone is not enough. */
+.dreamkit-column__title {
+  margin: 0;
+  padding: 0 0.75rem 0.25rem;
+  color: var(--dreamkit-ink-soft);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+
+/* A row is a link, or the summary of a group that folds. */
+.dreamkit-column__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  min-block-size: 44px;
+  margin-block-end: 2px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  color: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+summary.dreamkit-column__row {
+  justify-content: space-between;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.dreamkit-column__row::-webkit-details-marker {
+  display: none;
+}
+
+summary.dreamkit-column__row::after {
+  content: '';
+  flex: none;
+  inline-size: 0.4rem;
+  block-size: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+details[open] > summary.dreamkit-column__row::after {
+  transform: rotate(45deg);
+}
+
+@media (hover: hover) {
+  .dreamkit-column__row:hover {
+    background: var(--dreamkit-hover);
+    text-decoration: none;
+  }
+}
+
+.dreamkit-column__row:active {
+  background: var(--dreamkit-active);
+}
+
+.dreamkit-column__row[aria-current='page'] {
+  background: var(--dreamkit-tint);
+  color: var(--dreamkit-tint-text);
+  font-weight: 600;
+}
+
+.dreamkit-column__row:focus-visible {
+  outline: 2px solid var(--dreamkit-focus);
+  outline-offset: -2px;
+}
+
+/* Rows that belong to the row above them. */
+.dreamkit-column__sub {
+  margin-inline-start: 0.75rem;
+  padding-inline-start: 0.5rem;
+  border-inline-start: 1px solid var(--dreamkit-line);
+}

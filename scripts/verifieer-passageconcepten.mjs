@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { serve } from '@hono/node-server';
 import { chromium, webkit } from 'playwright';
 import { PUBLIC_URL, twoProjects } from '../src/testing.ts';
+import { kleurtBijHover, uitgekleurd } from './lib/knopstijl.mjs';
 
 // SAM-81. Run with Node 22 and Chrome, or add --webkit. All form submissions go
 // to the same in-memory fixture, including the final publication of one reply.
@@ -221,9 +222,7 @@ async function navigation() {
   await page.screenshot({ path: out + '/gesprek.png' });
 
   const save = panel(page).locator('button[formaction$="/opslaan"]');
-  const normal = await save.evaluate((el) => getComputedStyle(el).backgroundColor);
-  await save.hover();
-  assert.notEqual(await save.evaluate((el) => getComputedStyle(el).backgroundColor), normal);
+  await kleurtBijHover(save);
   await page.mouse.down();
   assert.notEqual(await save.evaluate((el) => getComputedStyle(el).transform), 'none');
   await page.mouse.move(0, 0);
@@ -358,10 +357,12 @@ async function saveAndPublish() {
     assert.equal(await panel(page).locator('.concept button:disabled').count(), 3);
     const style = () =>
       save.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).transform]);
+    await uitgekleurd(save);
     const busy = await style();
     await page.mouse.move(0, 0);
     assert.deepEqual(await style(), busy);
     await save.hover();
+    await uitgekleurd(save);
     await page.mouse.down();
     assert.deepEqual(await style(), busy);
     await page.mouse.up();

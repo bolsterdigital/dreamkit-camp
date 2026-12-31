@@ -42,7 +42,7 @@ export function bijlagenSectie(
                   ? html`<div class="formulier">
                       ${afbeeldingVeld('bijlage-screenshot', screenshot.mib, tekst, false, screenshot.aantal, formulier)}
                       <button
-                        class="knop"
+                        class="knop dreamkit-button dreamkit-button--primary"
                         type="submit"
                         form="${formulier}"
                         formaction="${actie}"
@@ -58,7 +58,9 @@ export function bijlagenSectie(
                       action="${actie}${base.startsWith('/b/') ? '?soort=screenshot' : ''}"
                     >
                       ${afbeeldingVeld('bijlage-screenshot', screenshot.mib, tekst, false, screenshot.aantal)}
-                      <button class="knop" type="submit">${tekst('screenshotAdd')}</button>
+                      <button class="knop dreamkit-button dreamkit-button--primary" type="submit">
+                        ${tekst('screenshotAdd')}
+                      </button>
                     </form>`
                 : ''
             }
@@ -80,7 +82,9 @@ export function bijlagenSectie(
                       required
                     />
                     <p class="hint" id="pdf-upload-hint">${tekst('pdfUploadHint')}</p>
-                    <button class="knop" type="submit">${tekst('pdfAdd')}</button>
+                    <button class="knop dreamkit-button dreamkit-button--primary" type="submit">
+                      ${tekst('pdfAdd')}
+                    </button>
                   </form>`
                 : ''
             }
@@ -141,7 +145,7 @@ function afbeeldingVeld(
       ${reactie ? tekst('reactionImageHint', mib) : tekst('screenshotHint', mib, aantal)}
     </p>
     <p class="afbeelding-status" id="${id}-status" role="status" aria-atomic="true"></p>
-    <button class="knop knop-stil afbeelding-verwijder" type="button" hidden>
+    <button class="knop dreamkit-button afbeelding-verwijder" type="button" hidden>
       ${tekst('imageRemove')}
     </button>
   </div>`;
@@ -255,7 +259,7 @@ export function webBijlageRoutes({
         c,
         tekstVoor(mislukt),
         me,
-        html`<h1>${tekstVoor(mislukt)}</h1>
+        html`<h1 class="dreamkit-title">${tekstVoor(mislukt)}</h1>
           <p>
             ${webFout(422, String(fout.error), screenshot ? 'screenshotInvalid' : 'pdfInvalid')}
           </p>

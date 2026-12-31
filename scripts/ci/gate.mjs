@@ -9,6 +9,7 @@ export const browser = [
   'inbox',
   'dreamkit-profiel',
   'dreamkit-menu',
+  'linkerkolom',
   'passages',
   'passageconcepten',
   'reactielinks',

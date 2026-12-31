@@ -30,6 +30,7 @@ import {
   source,
   uploadRefusal,
 } from './lib/pagina-bewaarproef.mjs';
+import { logUit } from './lib/uitloggen.mjs';
 
 const output = '.scratch/sam119';
 await mkdir(output, { recursive: true });
@@ -764,8 +765,7 @@ for (const [name, type, launch] of [
       'Nog onbevestigd bij herladen',
     );
     await raw(offline).fill('Nog even lokaal');
-    await offline.locator('form[action="/auth/uitloggen"] button:visible').first().click();
-    await offline.waitForURL(base + '/');
+    await logUit(offline);
     assert.equal(
       await offline.evaluate(
         () => Object.keys(sessionStorage).filter((k) => k.startsWith('camp-werk:')).length,

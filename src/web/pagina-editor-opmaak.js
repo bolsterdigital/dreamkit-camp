@@ -31,7 +31,7 @@ function pageTextFormatting(editor, words, md, apply, allowed) {
   function button(text, kind, action, container = actions) {
     const el = document.createElement('button');
     el.type = 'button';
-    el.className = 'knop knop-stil';
+    el.className = 'knop dreamkit-button';
     el.textContent = text;
     el.dataset.format = kind;
     el.addEventListener('mousedown', (event) => event.preventDefault());

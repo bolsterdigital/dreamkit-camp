@@ -38,6 +38,8 @@ const foto = (account, versie) =>
 const rood = [210, 45, 54];
 const blauw = [20, 99, 202];
 const leeg = [241, 243, 250];
+// Initials in the bar stand on the shared tint.
+const leegInBalk = [228, 232, 245];
 const fotoKleur = new Map([
   [foto(alex, 1), rood],
   [foto(alex, 2), blauw],
@@ -93,12 +95,6 @@ try {
   }
 
   async function checkAvatar(page, plek, naam, initialen, kleur) {
-    if (
-      (await plek.evaluate((el) => el.classList.contains('menu-identiteit'))) &&
-      !(await plek.isVisible())
-    ) {
-      await page.locator('.camp-menu > summary').click();
-    }
     assert.equal(await plek.locator('bdi').textContent(), naam);
     const avatar = plek.locator('.avatar');
     assert.equal(await avatar.locator('.avatar-initialen').textContent(), initialen);
@@ -123,7 +119,7 @@ try {
   await a.aanmelden({ ...alex, picture: foto(alex, 1) });
   await b.aanmelden(robin);
   await a.page.goto(PUBLIC_URL + '/instellingen');
-  await checkAvatar(a.page, a.page.locator('.menu-identiteit'), alex.name, 'AV', rood);
+  await checkAvatar(a.page, a.page.locator('.camp-menu > summary'), alex.name, 'AV', rood);
 
   const tekstA = 'De eerste versie staat klaar.';
   const tekstB = 'Ik lees de eerste versie.';
@@ -147,7 +143,7 @@ try {
   const toewijzing = (page) => page.locator('.gegevens .persoon-met-avatar');
 
   await b.page.goto(PUBLIC_URL + taak);
-  await checkAvatar(b.page, b.page.locator('.menu-identiteit'), robin.name, 'RP', leeg);
+  await checkAvatar(b.page, b.page.locator('.camp-menu > summary'), robin.name, 'RP', leegInBalk);
   await checkAvatar(b.page, toewijzing(b.page), alex.name, 'AV', rood);
   await checkAvatar(b.page, reactie(b.page, tekstA), alex.name, 'AV', rood);
   await checkAvatar(b.page, reactie(b.page, tekstB), robin.name, 'RP', leeg);
@@ -155,7 +151,7 @@ try {
 
   await a.aanmelden({ ...alex, picture: foto(alex, 2) });
   await a.page.reload();
-  await checkAvatar(a.page, a.page.locator('.menu-identiteit'), alex.name, 'AV', blauw);
+  await checkAvatar(a.page, a.page.locator('.camp-menu > summary'), alex.name, 'AV', blauw);
   await b.page.reload();
   await checkAvatar(b.page, toewijzing(b.page), alex.name, 'AV', blauw);
   await b.page.goto(PUBLIC_URL + briefing);
@@ -165,16 +161,16 @@ try {
   await a.page.reload();
   assert.equal(
     await a.page
-      .locator('.menu-identiteit .avatar')
+      .locator('.camp-menu > summary .avatar')
       .evaluate((avatar) => getComputedStyle(avatar, '::after').backgroundImage),
     `url("${foto(alex, '404')}")`,
   );
-  await checkAvatar(a.page, a.page.locator('.menu-identiteit'), alex.name, 'AV', leeg);
+  await checkAvatar(a.page, a.page.locator('.camp-menu > summary'), alex.name, 'AV', leegInBalk);
 
   await a.aanmelden(alex);
   await a.page.reload();
-  assert.equal(await a.page.locator('.menu-identiteit [data-foto]').count(), 0);
-  await checkAvatar(a.page, a.page.locator('.menu-identiteit'), alex.name, 'AV', leeg);
+  assert.equal(await a.page.locator('.camp-menu > summary [data-foto]').count(), 0);
+  await checkAvatar(a.page, a.page.locator('.camp-menu > summary'), alex.name, 'AV', leegInBalk);
   await b.page.reload();
   assert.equal(await reactie(b.page, tekstPagina).locator('[data-foto]').count(), 0);
 
@@ -185,7 +181,7 @@ try {
   assert.ok(!(await response.text()).includes(alex.name));
   await checkAvatar(
     buitenproject.page,
-    buitenproject.page.locator('.menu-identiteit'),
+    buitenproject.page.locator('.camp-menu > summary'),
     noor.name,
     'NB',
     blauw,
@@ -205,7 +201,7 @@ try {
       const metrics = await b.page.evaluate(() => {
         const controls = [
           ...document.querySelectorAll(
-            '.profiel-links a, .kop .acties > a.knop, .kop .acties > form button.knop, #meldingen-link',
+            '.profiel-links a, .kop .dreamkit-bar__button, .camp-menu > summary',
           ),
         ];
         return {
@@ -219,7 +215,11 @@ try {
               let clipsText = false;
               while (walker.nextNode()) {
                 const node = walker.currentNode;
-                if (!node.textContent.trim() || node.parentElement.closest('.sr-only, .sr-inbox'))
+                if (
+                  !node.textContent.trim() ||
+                  !node.parentElement.checkVisibility() ||
+                  node.parentElement.closest('.sr-only, .sr-inbox')
+                )
                   continue;
                 range.selectNodeContents(node);
                 clipsText ||= [...range.getClientRects()].some(

@@ -130,10 +130,15 @@ export function publiekFormulier(f: Deel, tekst: Tekst) {
               ${lezers.map((lid) => html`<label><input type="checkbox" name="bericht_aan" value="${lid.id}" /> <span class="deel-persoon">${naamVan(lid, f.leden)}</span></label>`)}
             </fieldset>
             <div class="knoppen">
-              <button type="submit" class="knop" name="delen" value="bevestigd">
+              <button
+                type="submit"
+                class="knop dreamkit-button dreamkit-button--primary"
+                name="delen"
+                value="bevestigd"
+              >
                 ${tekst('audiencePublish')}
               </button>
-              <button type="submit" class="knop knop-stil" name="delen" value="annuleren">
+              <button type="submit" class="knop dreamkit-button" name="delen" value="annuleren">
                 ${tekst('cancel')}
               </button>
             </div>`
@@ -162,12 +167,17 @@ export function publiekFormulier(f: Deel, tekst: Tekst) {
               >
             </fieldset>
             <div class="knoppen">
-              <button type="submit" class="knop" name="delen" value="lezers">
+              <button
+                type="submit"
+                class="knop dreamkit-button dreamkit-button--primary"
+                name="delen"
+                value="lezers"
+              >
                 ${tekst('audienceNext')}
               </button>
               <button
                 type="submit"
-                class="knop knop-stil"
+                class="knop dreamkit-button"
                 name="delen"
                 value="annuleren"
                 formnovalidate

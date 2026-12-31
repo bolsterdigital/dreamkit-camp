@@ -100,7 +100,7 @@ export function formuliergrens({ layout, huidigePersoon, tekstVoor, publicUrl }:
           c,
           tekstVoor('tooLarge'),
           me,
-          html`<h1>${tekstVoor('tooLarge')}</h1>
+          html`<h1 class="dreamkit-title">${tekstVoor('tooLarge')}</h1>
             <p>${tekstVoor(bericht)}</p>
             ${
               terug

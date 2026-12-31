@@ -193,7 +193,10 @@ export function paginaFormulier(
       >
     </div>
     ${bewaar ? html`<p class="hint" data-bewaarpubliek ${bewaar.beheerdersConcept ? '' : 'hidden'}>${tekstVoor('workManagerSave')}</p>` : ''}
-    <h1 class="pagina-titel" aria-label="${f.invoer.titel || tekstVoor('title')}">
+    <h1
+      class="dreamkit-title leestitel pagina-titel"
+      aria-label="${f.invoer.titel || tekstVoor('title')}"
+    >
       <label class="sr-only" for="pagina-titel">${tekstVoor('title')}</label>
       <input
         type="text"
@@ -270,7 +273,7 @@ ${f.invoer.tekst}</textarea>
     >
       <button
         type="button"
-        class="knop knop-stil pagina-editor-invoegen"
+        class="knop dreamkit-button pagina-editor-invoegen"
         data-editor-insert
         aria-expanded="false"
         aria-controls="pagina-editor-menu"
@@ -280,7 +283,7 @@ ${f.invoer.tekst}</textarea>
       <div id="pagina-editor-menu" data-editor-menu hidden>
         ${Object.entries(kinds).map(
           ([kind, label]) =>
-            html`<button type="button" class="knop knop-stil" data-kind="${kind}">
+            html`<button type="button" class="knop dreamkit-button" data-kind="${kind}">
               ${label} <span aria-hidden="true">+</span>
             </button>`,
         )}
@@ -289,17 +292,17 @@ ${f.invoer.tekst}</textarea>
       <div data-editor-fields></div>
       <p class="hint" id="pagina-editor-hint">${tekstVoor('editorTaskHint')}</p>
       <details class="pagina-editor-meer" data-editor-more>
-        <summary class="knop knop-stil">
+        <summary class="knop dreamkit-button">
           ${tekstVoor('editorMore')} <span aria-hidden="true">▾</span>
         </summary>
         <div class="knoppen pagina-editor-acties">
-          <button type="button" class="knop knop-stil" data-editor-undo>
+          <button type="button" class="knop dreamkit-button" data-editor-undo>
             ${tekstVoor('editorUndo')}
           </button>
-          <button type="button" class="knop knop-stil" data-editor-redo>
+          <button type="button" class="knop dreamkit-button" data-editor-redo>
             ${tekstVoor('editorRedo')}
           </button>
-          <button type="button" class="knop knop-stil" data-editor-mode>
+          <button type="button" class="knop dreamkit-button" data-editor-mode>
             ${tekstVoor('editorSource')}
           </button>
         </div>
@@ -370,20 +373,30 @@ ${f.invoer.klaar_als ?? ''}</textarea>
         : ''
     }
     <div class="knoppen">
-      ${bewaar?.afgesloten && !geblokkeerd ? '' : bewaar ? html`<button type="submit" formnovalidate class="knop" name="${f.prive ? 'prive' : 'werkactie'}" value="bewaren">${tekstVoor(geblokkeerd ? 'workRetry' : bewaar.beheerdersConcept ? 'workSaveManagers' : privateSave ? 'privateSave' : 'save')}</button>` : f.prive ? html`<button type="submit" class="knop" name="prive" value="bewaren">${tekstVoor('privateSave')}</button>` : html`<button type="submit" class="knop">${tekstVoor('save')}</button>`}
-      ${f.prive && !bewaar?.afgesloten ? html`<button type="submit" class="knop knop-stil" name="prive" value="delen">${tekstVoor('privateShare')}</button>` : ''}
+      ${bewaar?.afgesloten && !geblokkeerd ? '' : bewaar ? html`<button type="submit" formnovalidate class="knop dreamkit-button dreamkit-button--primary" name="${f.prive ? 'prive' : 'werkactie'}" value="bewaren">${tekstVoor(geblokkeerd ? 'workRetry' : bewaar.beheerdersConcept ? 'workSaveManagers' : privateSave ? 'privateSave' : 'save')}</button>` : f.prive ? html`<button type="submit" class="knop dreamkit-button dreamkit-button--primary" name="prive" value="bewaren">${tekstVoor('privateSave')}</button>` : html`<button type="submit" class="knop dreamkit-button dreamkit-button--primary">${tekstVoor('save')}</button>`}
+      ${f.prive && !bewaar?.afgesloten ? html`<button type="submit" class="knop dreamkit-button" name="prive" value="delen">${tekstVoor('privateShare')}</button>` : ''}
       ${
         bewaar && !bewaar.afgesloten && !f.prive && f.statusKeuze
-          ? html`<button type="submit" class="knop knop-stil" name="werkactie" value="concept">
+          ? html`<button
+                type="submit"
+                class="knop dreamkit-button"
+                name="werkactie"
+                value="concept"
+              >
                 ${tekstVoor('workManagers')}</button
-              ><button type="submit" class="knop knop-stil" name="werkactie" value="publiceren">
+              ><button
+                type="submit"
+                class="knop dreamkit-button"
+                name="werkactie"
+                value="publiceren"
+              >
                 ${tekstVoor('publishPage')}
               </button>`
           : bewaar && !bewaar.afgesloten && !f.prive && !bewaar.publiek
             ? html`<button
                 type="submit"
                 ${disabled}
-                class="knop knop-stil"
+                class="knop dreamkit-button"
                 name="werkactie"
                 value="publiceren"
               >
@@ -392,7 +405,7 @@ ${f.invoer.klaar_als ?? ''}</textarea>
             : f.kanPubliceren
               ? html`<button
                   type="submit"
-                  class="knop knop-stil"
+                  class="knop dreamkit-button"
                   name="${bewaar ? 'werkactie' : 'status'}"
                   value="${bewaar ? 'publiceren' : 'gepubliceerd'}"
                 >
@@ -400,11 +413,11 @@ ${f.invoer.klaar_als ?? ''}</textarea>
                 </button>`
               : ''
       }
-      ${f.prive === 'bestaand' ? html`<button type="submit" class="knop knop-stil" name="prive" value="voorbeeld">${tekstVoor('preview')}</button>` : html`<button type="submit" class="knop knop-stil" value="voorbeeld" ${disabled} formaction="${f.voorbeeld}${werkQuery}">${tekstVoor('preview')}</button>`}
-      ${f.conflictKeuze ? html`<button type="submit" ${disabled} formnovalidate class="knop knop-stil" name="herstel" value="${JSON.stringify(f.conflictKeuze)}">${tekstVoor(f.conflictKeuze.kopie ? 'workRecoverPrivate' : f.conflictKeuze.nieuweBasis ? 'workRebase' : 'workRecover')}</button>` : ''}
-      ${bewaar && !bewaar.afgesloten && !f.pagina?.werk && f.prive !== 'bestaand' ? html`<a class="knop knop-stil" data-bewaar-bijlagen hidden href="${f.action}">${tekstVoor('attachments')}</a>` : ''}
-      ${bewaar ? html`<button type="button" class="knop knop-stil" data-bewaar-opnieuw hidden>${tekstVoor('workRetry')}</button>` : ''}
-      <a class="knop knop-stil" href="${f.annuleren}">${tekstVoor('cancel')}</a>
+      ${f.prive === 'bestaand' ? html`<button type="submit" class="knop dreamkit-button" name="prive" value="voorbeeld">${tekstVoor('preview')}</button>` : html`<button type="submit" class="knop dreamkit-button" value="voorbeeld" ${disabled} formaction="${f.voorbeeld}${werkQuery}">${tekstVoor('preview')}</button>`}
+      ${f.conflictKeuze ? html`<button type="submit" ${disabled} formnovalidate class="knop dreamkit-button" name="herstel" value="${JSON.stringify(f.conflictKeuze)}">${tekstVoor(f.conflictKeuze.kopie ? 'workRecoverPrivate' : f.conflictKeuze.nieuweBasis ? 'workRebase' : 'workRecover')}</button>` : ''}
+      ${bewaar && !bewaar.afgesloten && !f.pagina?.werk && f.prive !== 'bestaand' ? html`<a class="knop dreamkit-button" data-bewaar-bijlagen hidden href="${f.action}">${tekstVoor('attachments')}</a>` : ''}
+      ${bewaar ? html`<button type="button" class="knop dreamkit-button" data-bewaar-opnieuw hidden>${tekstVoor('workRetry')}</button>` : ''}
+      <a class="knop dreamkit-button" href="${f.annuleren}">${tekstVoor('cancel')}</a>
     </div>
   </form>`;
 }
@@ -431,16 +444,16 @@ export function deelFormulier(
     </fieldset>
     ${f.ontbreekt ? html`<p class="hint">${tekstVoor('shareUnavailable')}</p>` : ''}
     <div class="knoppen">
-      ${f.leden.length ? html`<button type="submit" class="knop" name="delen" value="met">${tekstVoor('shareWithMessage')}</button>` : ''}
+      ${f.leden.length ? html`<button type="submit" class="knop dreamkit-button dreamkit-button--primary" name="delen" value="met">${tekstVoor('shareWithMessage')}</button>` : ''}
       <button
         type="submit"
-        class="knop${f.leden.length ? ' knop-stil' : ''}"
+        class="knop dreamkit-button${f.leden.length ? '' : ' dreamkit-button--primary'}"
         name="delen"
         value="zonder"
       >
         ${tekstVoor('shareWithoutMessage')}
       </button>
-      <button type="submit" class="knop knop-stil" name="delen" value="annuleren">
+      <button type="submit" class="knop dreamkit-button" name="delen" value="annuleren">
         ${tekstVoor('cancel')}
       </button>
     </div>

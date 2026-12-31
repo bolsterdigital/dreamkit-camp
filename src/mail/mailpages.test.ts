@@ -38,7 +38,7 @@ test('opening the unsubscribe link changes nothing; the button does, once', asyn
   const url = `/m/afmelden?t=${w.link('afmelden')}`;
   const shown = await w.page('GET', url);
   assert.equal(shown.status, 200);
-  assert.match(shown.text, /<button type="submit" class="knop">Afmelden<\/button>/);
+  assert.match(shown.text, /<button[^>]*type="submit"[^>]*>\s*Afmelden\s*<\/button>/);
   assert.match(shown.text, /<form method="post" action="\/m\/afmelden\?t=/);
   assert.equal(shown.headers.get('x-robots-tag'), 'noindex, nofollow');
   await w.page('HEAD' as 'GET', url);
@@ -109,7 +109,7 @@ test('pausing: a choice of a week or two, and a pause past a deadline tells Jaap
     shown.text.replace(/\s+/g, ' '),
     /Een week \(tot en met <time datetime="2026-12-10">/,
   );
-  assert.match(shown.text, /<button type="submit" class="knop">Pauzeren<\/button>/);
+  assert.match(shown.text, /<button[^>]*type="submit"[^>]*>\s*Pauzeren\s*<\/button>/);
   assert.equal(w.person().snooze_tot, null, 'GET changes nothing');
 
   assert.equal(

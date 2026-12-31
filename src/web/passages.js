@@ -15,7 +15,7 @@ function enhancePassages(section, draftEditor) {
   const threads = panels.filter((panel) => panel !== composer);
   const sources = quoteSources(title, content);
   const contentsInSidebar = content.querySelector(':scope > .md > .document-met-inhoud');
-  const desktopLayout = matchMedia('(min-width: 68rem)');
+  const desktopLayout = matchMedia('(min-width: 78rem)');
   const headings = [...content.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(
     (heading) => !heading.closest(excluded),
   );
@@ -123,28 +123,9 @@ function enhancePassages(section, draftEditor) {
     element?.focus({ preventScroll: true });
     if (reveal && element) {
       const rect = element.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > innerHeight) element.scrollIntoView({ block: 'nearest' });
+      if (rect.top < barBottom() || rect.bottom > innerHeight)
+        element.scrollIntoView({ block: 'nearest' });
     }
-  }
-
-  const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
-
-  function viewportBounds() {
-    const viewport = window.visualViewport;
-    const x = viewport?.offsetLeft ?? 0;
-    const y = viewport?.offsetTop ?? 0;
-    const height = viewport?.height ?? innerHeight;
-    return {
-      left: x + 8,
-      top: y + 8,
-      right: x + Math.min(document.documentElement.clientWidth, viewport?.width ?? innerWidth) - 8,
-      bottom: y + height - 8,
-      height,
-    };
-  }
-
-  function anchorRects(anchor) {
-    return [...anchor.getClientRects()].filter((rect) => rect.width && rect.height);
   }
 
   function revealAnchor(anchor) {
@@ -279,7 +260,7 @@ function enhancePassages(section, draftEditor) {
     header.className = 'passage-kop';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'knop knop-stil passage-sluiten';
+    button.className = 'knop dreamkit-button passage-sluiten';
     button.textContent = section.dataset.closeLabel;
     heading.before(header);
     header.append(heading, button);
@@ -517,7 +498,7 @@ function enhancePassages(section, draftEditor) {
     let activeDraft = quote.value ? draftKey() : undefined;
     const lookup = document.createElement('button');
     lookup.type = 'button';
-    lookup.className = 'knop';
+    lookup.className = 'knop dreamkit-button dreamkit-button--primary';
     lookup.textContent = section.dataset.lookupLabel;
     quote.after(lookup);
     function showComposer(slot, from, composing, reveal = true, failed = false, anchor) {
@@ -651,9 +632,9 @@ function enhancePassages(section, draftEditor) {
       const rects = [...copiedRange.getClientRects()].filter((rect) => rect.width && rect.height);
       const viewport = window.visualViewport;
       const left = (viewport?.offsetLeft || 0) + 6;
-      const top = (viewport?.offsetTop || 0) + 6;
+      const top = Math.max(viewport?.offsetTop || 0, barBottom()) + 6;
       const right = left + (viewport?.width || innerWidth) - 12;
-      const bottom = top + (viewport?.height || innerHeight) - 12;
+      const bottom = (viewport?.offsetTop || 0) + (viewport?.height || innerHeight) - 6;
       const visible = rects.filter(
         (r) => r.right > left && r.left < right && r.bottom > top && r.top < bottom,
       );
@@ -661,7 +642,6 @@ function enhancePassages(section, draftEditor) {
       toolbar.hidden = false;
       selectionButton.disabled = false;
       const { width, height } = toolbar.getBoundingClientRect();
-      const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
       const candidates = visible.flatMap((r) => [
         [clamp(r.right - width, left, right - width), r.bottom + 8],
         [clamp(r.right - width, left, right - width), r.top - height - 8],
@@ -1315,7 +1295,7 @@ function enhanceMentions(form, url, members) {
       candidates.push(candidate);
       option.type = 'button';
       option.tabIndex = -1;
-      option.className = 'knop knop-stil';
+      option.className = 'knop dreamkit-button';
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', 'false');
       option.textContent = '@' + candidate.naam;

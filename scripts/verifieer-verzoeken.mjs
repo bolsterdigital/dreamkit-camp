@@ -390,7 +390,9 @@ try {
         await past(page, selector, naam + ' ' + scherm);
         await page.screenshot({ path: `${out}/${naam}-${scherm}.png`, fullPage: true });
       };
-      await proef('/p/a', 'main nav.acties .knop', 'project');
+      // Beside the text the left column carries these links.
+      const projectlinks = width === 1280 ? '#kolom a' : 'main nav.acties .knop';
+      await proef('/p/a', projectlinks, 'project');
       await proef(formulier, 'main .keuze label, main .formulier button', 'type');
       await proef(formulier + '?type=anders', '.verzoekacties .knop', 'formulier');
       await proef(

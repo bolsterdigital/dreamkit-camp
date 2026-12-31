@@ -267,7 +267,7 @@ test('a beheerder may write every kind, and chooses concept or published', async
   const form = await beheerderA.get('/p/a/nieuw');
   for (const soort of ['briefing', 'notitie', 'plan', 'idee'])
     assert.ok(form.text.includes(`value="${soort}"`), soort);
-  assert.match(form.text, /value="concept">\s*Delen met beheerders/);
+  assert.match(form.text, /value="concept"\s*>\s*Delen met beheerders/);
   assert.ok(form.text.includes('name="klaar_als"'));
   const saved = await publishPage(beheerderA, '/p/a/nieuw', {
     soort: 'plan',

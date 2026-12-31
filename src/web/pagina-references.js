@@ -272,7 +272,7 @@ function pageReferencePicker(editor, words, apply, inCode) {
       option.type = 'button';
       option.tabIndex = -1;
       option.id = `${list.id}-${index}`;
-      option.className = 'knop knop-stil';
+      option.className = 'knop dreamkit-button';
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', 'false');
       if (candidate.type === 'image') {

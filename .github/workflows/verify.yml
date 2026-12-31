@@ -64,6 +64,9 @@ jobs:
       - id: dreamkit-menu
         if: steps.scope.outputs.scope == 'full'
         run: node scripts/verifieer-dreamkit-menu.mjs
+      - id: linkerkolom
+        if: steps.scope.outputs.scope == 'full'
+        run: node scripts/verifieer-linkerkolom.mjs
       - id: passages
         if: steps.scope.outputs.scope == 'full'
         run: npm run test:passages
@@ -164,7 +167,9 @@ jobs:
         if: always() && steps.scope.outputs.scope == 'full' && !cancelled()
         with:
           name: dreamkit-menu
-          path: .scratch/sam79/*.png
+          path: |
+            .scratch/sam79/*.png
+            .scratch/linkerkolom/*.png
           retention-days: 7
           include-hidden-files: true
           if-no-files-found: ignore

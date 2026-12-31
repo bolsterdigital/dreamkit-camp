@@ -4,6 +4,9 @@ export const campTeksten = {
   inboxFilterAll: ['Alles', 'All', 'Alle', 'Tutte'],
   inboxAll: ['Alle meldingen', 'All notifications', 'Alle Mitteilungen', 'Tutte le notifiche'],
   campMenu: ['Camp-menu', 'Camp menu', 'Camp-Menü', 'Menu Camp'],
+  menu: ['Menu', 'Menu', 'Menü', 'Menu'],
+  account: ['Account', 'Account', 'Konto', 'Account'],
+  columnProjects: ['Projecten', 'Projects', 'Projekte', 'Progetti'],
   opensInNewTab: [
     'Opent in een nieuw tabblad',
     'Opens in a new tab',
@@ -137,6 +140,18 @@ export const campTeksten = {
     'Shared via Dreamkit Camp. Sign in to open the link.',
     'Über Dreamkit Camp geteilt. Melde dich an, um den Link zu öffnen.',
     'Condiviso tramite Dreamkit Camp. Accedi per aprire il link.',
+  ],
+  signInTrouble: [
+    'Lukt inloggen niet?',
+    'Can’t sign in?',
+    'Klappt die Anmeldung nicht?',
+    'Non riesci ad accedere?',
+  ],
+  signInSupport: [
+    'Vraag Support om hulp',
+    'Ask Support for help',
+    'Frag den Support um Hilfe',
+    'Chiedi aiuto a Support',
   ],
   signInUnavailable: [
     'Inloggen is hier nog niet ingericht.',

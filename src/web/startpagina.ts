@@ -27,7 +27,7 @@ type Deps = {
   ask: (p: Person, method: string, path: string, json?: unknown) => Promise<Answer>;
   layout: (c: Context, title: string, me: Person | null, body: Html) => Promise<Response>;
   notFoundPage: (c: Context, me: Person | null) => Promise<Response>;
-  loginLink: (terug: string) => Html;
+  inlogkaart: (titel: string, zin: string, terug: string) => Html;
   tekstVoor: Kopij['tekst'];
   htmlVoor: Kopij['html'];
   overzichtslink: (href: string, titel: string, meta?: Html | string) => Html;
@@ -47,7 +47,7 @@ const dringendst = (a: Json, b: Json) =>
   a.aangemaakt.localeCompare(b.aangemaakt);
 
 export function startpagina(deps: Deps) {
-  const { db, identiteit, huidigePersoon, ask, layout, notFoundPage, loginLink } = deps;
+  const { db, identiteit, huidigePersoon, ask, layout, notFoundPage, inlogkaart } = deps;
   const { tekstVoor, htmlVoor, overzichtslink, deadline, day, weekdag, moment } = deps;
   const { reactieMoment, paginaStatus, neemUitstelOver, wie } = deps;
   // Without any project the person filter answers "unknown": then there is nothing.
@@ -64,9 +64,7 @@ export function startpagina(deps: Deps) {
         c,
         tekstVoor('welcome'),
         null,
-        html`<h1>Camp</h1>
-          <p>${tekstVoor('welcomeDetail')}</p>
-          ${loginLink('/')}`,
+        inlogkaart('Camp', tekstVoor('welcomeDetail'), '/'),
       );
     const alle = c.req.query('alle') === '1';
     // The owner (SAM-18) also gets "Wacht op jou": every open task in his projects, as the
@@ -224,7 +222,7 @@ export function startpagina(deps: Deps) {
                           <p>${t.uitstel.tekst}</p>
                           <div class="acties">
                             ${neemUitstelOver(t, true)}
-                            <a class="knop knop-stil" href="/t/${t.id}#uitstel-antwoord"
+                            <a class="knop dreamkit-button" href="/t/${t.id}#uitstel-antwoord"
                               >${tekstVoor('reply')}</a
                             >
                           </div>
@@ -343,7 +341,7 @@ export function startpagina(deps: Deps) {
       me,
       html`<div class="overzicht">
         <header class="overzicht-kop">
-          <h1>${tekstVoor('dashboard')}</h1>
+          <h1 class="dreamkit-title">${tekstVoor('dashboard')}</h1>
           ${
             active.length
               ? html`<form class="projectfilter" action="/" method="get">
@@ -355,7 +353,7 @@ export function startpagina(deps: Deps) {
                     ${active.map((p) => html`<option value="${p.slug}" ${p.slug === project ? 'selected' : ''}>${p.naam}</option>`)}
                   </select>
                   ${alle ? html`<input type="hidden" name="alle" value="1" />` : ''}
-                  <button class="knop knop-stil" type="submit">
+                  <button class="knop dreamkit-button" type="submit">
                     ${tekstVoor('filterProject')}
                   </button>
                 </form>`

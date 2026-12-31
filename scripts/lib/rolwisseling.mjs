@@ -22,6 +22,8 @@ import {
   pauzeer,
   rolwisselingProef,
 } from './rolwisseling-proef.mjs';
+import { uitgekleurd } from './knopstijl.mjs';
+import { logUit } from './uitloggen.mjs';
 
 export async function verifieerRolwisseling({ t, context, open, name }) {
   const { b, lid, rol, api, klad, read, gedeeld, bevestig } = rolwisselingProef(t);
@@ -331,10 +333,12 @@ export async function verifieerRolwisseling({ t, context, open, name }) {
           transform: stijl.transform,
         };
       });
+    await uitgekleurd(saveButton(p));
     const disabled = await uiterlijk();
     assert.equal(disabled.cursor, 'default');
     assert.equal(disabled.transform, 'none');
     await saveButton(p).hover();
+    await uitgekleurd(saveButton(p));
     assert.deepEqual(await uiterlijk(), disabled);
     assert.deepEqual(snapshot((await cache(p, id)).data), data);
     let posts = 0;
@@ -504,8 +508,7 @@ export async function verifieerRolwisseling({ t, context, open, name }) {
             assert.equal(response.status(), 404);
             assert.equal(await raw(p).count(), 0);
           } else {
-            await p.locator('form[action="/auth/uitloggen"] button:visible').first().click();
-            await p.waitForURL(new URL('/', adres).href);
+            await logUit(p);
           }
           assert.equal(await cache(p, id), undefined);
           await rol('beheerder');

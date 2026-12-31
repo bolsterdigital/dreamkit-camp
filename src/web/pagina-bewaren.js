@@ -193,7 +193,7 @@
     };
     const pre = comparison(current);
     const button = document.createElement('button');
-    button.className = 'knop knop-stil';
+    button.className = 'knop dreamkit-button';
     button.type = 'submit';
     button.formNoValidate = true;
     button.name = 'herstel';

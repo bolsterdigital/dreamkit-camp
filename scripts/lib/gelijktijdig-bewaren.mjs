@@ -6,6 +6,7 @@ import {
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { handmatig, saveButton, raw, saved, source } from './pagina-bewaarproef.mjs';
+import { logUit } from './uitloggen.mjs';
 
 export async function verifieerGelijktijdigBewaren({
   t,
@@ -277,8 +278,7 @@ export async function verifieerGelijktijdigBewaren({
   await logout.reload();
   await logout.locator('button[name=herstel]').waitFor();
   assert.equal(await storageSize(logout), 1);
-  await logout.locator('form[action="/auth/uitloggen"] button:visible').first().click();
-  await logout.waitForURL(base + '/');
+  await logUit(logout);
   assert.equal(await storageSize(logout), 0);
   await logoutCtx.close();
   await verifieerAfgeslotenKlad({ t, context, open, publish, count, base });

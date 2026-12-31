@@ -34,7 +34,8 @@ import { owner as ownerPerson } from './domein/people.ts';
 import { matchProjectToken, type ProjectToken } from './toegang/project-tokens.ts';
 import { readSession } from './toegang/session.ts';
 import { v1App } from './api/v1.ts';
-import { refusalPage, webApp } from './web/web.ts';
+import { webApp } from './web/web.ts';
+import { refusalPage } from './web/weigerpagina.ts';
 
 export type AppOptions = {
   version: string;

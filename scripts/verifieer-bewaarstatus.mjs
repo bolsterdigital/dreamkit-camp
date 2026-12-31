@@ -31,21 +31,10 @@ import {
   uploadRefusal,
 } from './lib/pagina-bewaarproef.mjs';
 import { logUit } from './lib/uitloggen.mjs';
+import { tabTo } from './lib/toetsenbord.mjs';
 
 const output = '.scratch/sam119';
 await mkdir(output, { recursive: true });
-async function tabTo(page, control) {
-  const webkit = page.context().browser()?.browserType().name() === 'webkit';
-  const tab = webkit && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
-  const stops = await page
-    .locator('a,button,input,select,textarea,summary,[tabindex],[contenteditable]')
-    .count();
-  for (let i = 0; i < Math.max(80, stops + 2); i++) {
-    if (await control.evaluate((el) => el === document.activeElement)) return;
-    await page.keyboard.press(tab);
-  }
-  assert.fail('The control must be reachable by keyboard');
-}
 async function gate(page, label, focus, fullPage = true) {
   await page.evaluate(() => document.fonts.ready);
   const metrics = await page.evaluate(() => {
@@ -58,7 +47,8 @@ async function gate(page, label, focus, fullPage = true) {
       if (box.width < 44 || box.height < 44 || box.left < -0.5 || box.right > innerWidth + 0.5)
         failures.push({ label: action.textContent.trim(), box: box.toJSON() });
       const walker = document.createTreeWalker(action, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode())
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.parentElement.closest('.sr-only')) continue;
         for (const word of node.textContent.matchAll(/\S+/g)) {
           const range = document.createRange();
           range.setStart(node, word.index);
@@ -76,6 +66,7 @@ async function gate(page, label, focus, fullPage = true) {
           )
             failures.push({ label: action.textContent.trim(), word: word[0] });
         }
+      }
     }
     return { failures, width: document.documentElement.scrollWidth, viewport: innerWidth };
   });

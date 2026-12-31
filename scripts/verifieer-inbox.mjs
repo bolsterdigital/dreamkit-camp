@@ -90,7 +90,10 @@ async function checkRows(scope) {
     '@Deelnemer A Kun je het voorstel morgen lezen?',
   );
   assert.equal((await row.locator('time').getAttribute('datetime')) !== null, true);
-  assert.match(await row.locator('time [aria-hidden]').innerText(), /^3\s*\S+$/);
+  assert.match(
+    await row.locator('time [aria-hidden]').innerText(),
+    /^(vandaag|today|heute|oggi)\s\d\d:\d\d$/,
+  );
   assert.ok(await row.locator('.inbox-stip').isVisible());
   const fits = await row.evaluate((el) => {
     const box = el.getBoundingClientRect();

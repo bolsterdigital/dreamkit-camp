@@ -46,6 +46,7 @@ import { leesDreamkitProfiel } from '../toegang/dreamkit-profiel.ts';
 import { signLink, verifyLink, type Doel } from '../mail/maillinks.ts';
 import { pause, PAUZES, unsubscribe, type selfMailView } from '../mail/mailprefs.ts';
 import { EIGENAAR, gedeeldeNaam, naamVoorJaap } from '../domein/auteur.ts';
+import { dagEnTijd, geleden } from '../taal/datums.ts';
 import { kopijVoor, type KopijSleutel } from '../taal/kopij.ts';
 import {
   bijlagenSectie,
@@ -287,40 +288,18 @@ export function webApp(opts: WebOptions) {
     const dag = kopij().datum(iso, { weekday: 'long', day: 'numeric', month: 'long', timeZone });
     return html`<time datetime="${iso}">${dag}</time>`;
   };
-  const narrowUnit = (count: number, unit: 'minute' | 'hour' | 'day') =>
-    new Intl.NumberFormat(kopij().tag, { style: 'unit', unit, unitDisplay: 'narrow' }).format(
-      count,
-    );
-
-  const reactieMoment = (iso: string) => {
-    const now = clock();
-    const date = calendar.format(new Date(iso));
-    const currentDate = calendar.format(now);
-    const days = (Date.parse(currentDate) - Date.parse(date)) / 86_400_000;
-    const minutes = Math.floor((now.getTime() - Date.parse(iso)) / 60_000);
-    let short: string;
-    if (minutes < 1) {
-      short = tekstVoor('commentNow');
-    } else if (days === 0) {
-      short = narrowUnit(
-        minutes < 60 ? minutes : Math.floor(minutes / 60),
-        minutes < 60 ? 'minute' : 'hour',
-      ).replace(/\s/g, '');
-    } else if (days <= 3) {
-      short = narrowUnit(days, 'day').replace(/\s/g, '');
-    } else {
-      short = kopij().datum(iso, {
-        day: 'numeric',
-        month: 'short',
-        year: date.slice(0, 4) === currentDate.slice(0, 4) ? undefined : 'numeric',
-        timeZone,
-      });
-    }
+  /** A moment in a short form, with the full date for a mouse and a screen reader. */
+  const tijdstip = (iso: string, short: string) => {
     const full = momentFormat(iso);
     return html`<time datetime="${iso}" title="${full}"
       ><span aria-hidden="true">${short}</span><span class="sr-only">${full}</span></time
     >`;
   };
+  const lezer = () => ({ kopij: kopij(), timeZone, now: clock() });
+  /** In a list whose rows open the item itself: how long ago. */
+  const lijstMoment = (iso: string) => tijdstip(iso, geleden(iso, lezer()));
+  /** In a conversation and the inbox: day and time. */
+  const gesprekMoment = (iso: string) => tijdstip(iso, dagEnTijd(iso, lezer()));
 
   /** A deadline, with "te laat" when it has passed and the task is still open. */
   const deadline = (t: Json, withLabel = true) => {
@@ -717,17 +696,7 @@ export function webApp(opts: WebOptions) {
     'passagegesprek.aangemaakt': 'inboxMention',
     'passagegesprek.reactie': 'inboxPassage',
   };
-  const inboxMoment = (iso: string, now: number) => {
-    const minutes = Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000));
-    const unit = minutes < 60 ? 'minute' : minutes < 1440 ? 'hour' : 'day';
-    const count = Math.floor(minutes / (unit === 'minute' ? 1 : unit === 'hour' ? 60 : 1440));
-    const short = minutes ? narrowUnit(count, unit) : tekstVoor('inboxNow');
-    const full = momentFormat(iso);
-    return html`<time class="inbox-tijd" datetime="${iso}" title="${full}">
-      <span aria-hidden="true">${short}</span><span class="sr-inbox">${full}</span>
-    </time>`;
-  };
-  const inboxRij = (item: Json, now: number) => {
+  const inboxRij = (item: Json) => {
     const soort =
       item.soort === 'taak.toegewezen'
         ? item.toegewezen
@@ -767,7 +736,7 @@ export function webApp(opts: WebOptions) {
           <span class="inbox-project">${item.project}</span>
         </span>
         <span class="inbox-status">
-          ${inboxMoment(item.tijd, now)}
+          ${gesprekMoment(item.tijd)}
           ${item.gelezen ? '' : html`<span class="inbox-stip"><span class="sr-inbox">${tekstVoor('inboxUnread')}</span></span>`}
         </span>
       </a>
@@ -783,11 +752,10 @@ export function webApp(opts: WebOptions) {
     </li>`;
   };
   const inboxItems = (data: Json) => {
-    const now = clock().getTime();
     return html`<div data-ongelezen="${data.ongelezen}">
       ${!data.ongelezen ? html`<p class="inbox-stand">${tekstVoor(data.leeg ? 'inboxEmpty' : 'inboxCaughtUp')}</p>` : ''}
       <ul class="inbox-lijst">
-        ${data.items.map((item: Json) => inboxRij(item, now))}
+        ${data.items.map((item: Json) => inboxRij(item))}
       </ul>
     </div>`;
   };
@@ -1108,7 +1076,7 @@ ${text}</textarea>`;
                   <div class="reactie-kop">
                     <p class="meta">
                       <strong>${reactieAuteur(leden, who, r.auteur)}</strong> ·
-                      ${reactieMoment(r.aangemaakt)} ${r.bewerkt ? ` · ${tekstVoor('edited')}` : ''}
+                      ${gesprekMoment(r.aangemaakt)} ${r.bewerkt ? ` · ${tekstVoor('edited')}` : ''}
                     </p>
                     ${r.ingetrokken ? '' : reactieKopieerlink(reactielinkPad(base, anker))}
                   </div>
@@ -1886,7 +1854,7 @@ ${typed('uitstel')}</textarea>
                                         : 'commentCountMany',
                                       b.aantal_reacties,
                                     ),
-                                    moment(String(b.gewijzigd)),
+                                    lijstMoment(String(b.gewijzigd)),
                                     paginaStatus(b),
                                   ),
                                 )}
@@ -2138,7 +2106,7 @@ ${form?.tekst ?? ''}</textarea>
               <div class="reactie-kop">
                 <p class="meta passage-reactie-meta">
                   <strong>${reactieAuteur(leden, who, reactie.auteur)}</strong>
-                  ${reactieMoment(reactie.aangemaakt)}
+                  ${gesprekMoment(reactie.aangemaakt)}
                 </p>
                 ${reactieKopieerlink(reactielinkPad(`/b/${id}`, anker, row.status === 'gearchiveerd'))}
               </div>
@@ -2203,7 +2171,8 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
                     >
                     ${perGesprek(row).map((k) => html`<span data-concept-preview="${k.id}"><strong>${tekstVoor('draftLabel')}</strong> · <span data-preview-text>${preview(k.tekst)}</span></span>`)}
                     <span class="meta"
-                      >${tekstVoor(passageStatus[row.status])} · ${moment(row.aangemaakt)}</span
+                      >${tekstVoor(passageStatus[row.status])} ·
+                      ${lijstMoment(row.aangemaakt)}</span
                     >
                   </a>
                 </li>`,
@@ -2781,8 +2750,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
       deadline,
       day,
       weekdag,
-      moment,
-      reactieMoment,
+      lijstMoment,
       paginaStatus,
       neemUitstelOver,
       wie,
@@ -2872,7 +2840,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
       if (status) query.set('verzoek_status', status);
       const lijst = await ask(me, 'GET', `/paginas?${query}`);
       return lijst.status === 200
-        ? verzoekOverzicht(kopij(), pad, status, lijst.body, overzichtslink, moment)
+        ? verzoekOverzicht(kopij(), pad, status, lijst.body, overzichtslink, lijstMoment)
         : html`<p class="fout" role="alert">${antwoordFout(lijst)}</p>`;
     });
   });

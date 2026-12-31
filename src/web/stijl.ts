@@ -168,6 +168,9 @@ body { margin: 0; }
   background:none; color:var(--accent); font:inherit; font-size:.875rem; text-decoration:underline;
   text-align:start; cursor:pointer;
 }
+@media(max-width:24rem) {
+  .inbox-status time {max-inline-size:4rem; white-space:normal; overflow-wrap:normal; text-align:end;}
+}
 @media(max-width:15rem) {
   .inbox-rij {grid-template-columns:minmax(0,1fr) max-content; column-gap:.3rem; padding-inline:.35rem;}
   .inbox-icoon {display:none;}
@@ -175,6 +178,7 @@ body { margin: 0; }
 @media(max-width:12rem) {
   .inbox-rij {grid-template-columns:minmax(0,1fr); row-gap:.15rem;}
   .inbox-status {grid-row:1; justify-self:end;}
+  .inbox-status time {max-inline-size:none;}
 }
 .inbox-filters [aria-current=page] {text-decoration:underline}
 .inbox-nav .knop:active,.inbox-acties .knop:active,.inbox-filters .knop:active {transform:translateY(1px)}

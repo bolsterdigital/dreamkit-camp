@@ -233,7 +233,10 @@ main:has(.kolommen) { max-width:60rem; }
 @media(max-width:46rem) { .kolommen { grid-template-columns:minmax(0,1fr); } }
 .verzoekformulier :is(textarea, input, select) { min-inline-size: 0; }
 .verzoekformulier textarea { field-sizing: content; min-block-size: 5rem; max-block-size: 24rem; }
-.verzoekacties .knop:active, .verzoekgegevens .knop:active { transform: translateY(1px); }
+.verzoekacties .knop:active, .verzoekgegevens .knop:active, .pagina-vervolg .knop:active { transform: translateY(1px); }
+.pagina-keuze { margin-block: 2rem .5rem; }
+h2 + .pagina-keuze { margin-block-start: .5rem; }
+.pagina-vervolg { margin-block-end: 1rem; }
 .verzoekgegevens { margin-block: 1.5rem; }
 .verzoekgegevens .gegevens > div { grid-column: 1 / -1; }
 .verzoekgegevens dd, .verzoeksamenvatting { white-space: pre-wrap; overflow-wrap: anywhere; }

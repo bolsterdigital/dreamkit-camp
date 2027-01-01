@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { twoProjects } from '../testing.ts';
+import { PUBLIC_URL, twoProjects } from '../testing.ts';
 
 test('a published request has one navigation row on the project page', async () => {
   const { app, asDeelnemerA, cookies } = await twoProjects();
@@ -82,4 +82,31 @@ test('only managers see the status advice while the requester has an open linked
   );
   assert.equal(await advies(cookies.deelnemerB), true);
   assert.equal((await asBeheerderA('GET', pagina)).body.verzoek_status, 'in_behandeling');
+});
+
+test('everyone who sees a page of an active project can go from there to the request form', async () => {
+  const { app, owner, ids, cookies } = await twoProjects();
+  const pad = '/b/' + ids.gepubliceerdA;
+  const formulier = '/p/a/verzoeken/nieuw';
+  const knoppen = async (cookie: string) => {
+    const res = await app.request(pad, { headers: { cookie } });
+    assert.equal(res.status, 200);
+    const [, groep = ''] =
+      /<div class="acties pagina-vervolg">(.*?)<\/div>/s.exec(await res.text()) ?? [];
+    return [...groep.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+  };
+  for (const [i, cookie] of [cookies.deelnemerA, cookies.beheerderA].entries()) {
+    assert.deepEqual(await knoppen(cookie), [`/p/a/taak?pagina=${ids.gepubliceerdA}`, formulier]);
+    // The button leads to a form that takes the request, also for a deelnemer.
+    assert.equal((await app.request(formulier, { headers: { cookie } })).status, 200);
+    const ingediend = await app.request(PUBLIC_URL + formulier, {
+      method: 'POST',
+      headers: { cookie, origin: PUBLIC_URL },
+      body: new URLSearchParams({ type: 'vraag', titel: `Vraag ${i}` }),
+    });
+    assert.equal(ingediend.status, 303);
+  }
+
+  assert.equal((await owner('PATCH', '/v1/projecten/a', { status: 'gearchiveerd' })).status, 200);
+  assert.deepEqual(await knoppen(cookies.deelnemerA), []);
 });

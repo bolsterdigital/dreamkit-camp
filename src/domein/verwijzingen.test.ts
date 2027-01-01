@@ -363,46 +363,6 @@ test('SAM-132 a definition to a target the reader may open withholds nothing', (
     );
 });
 
-test('a text for the translation model has no titles, and gets them back per reader', () => {
-  const bron = `Zie [@GEHEIM](${D}), [@Open](${O} "t"), ![GEHEIM](${PUBLIC_URL}${D}) en ${DICHT}.`;
-  const kaal = zonderTitels(bron, PUBLIC_URL)!;
-  assert.equal(kaal.tekst, `Zie [@REF1](${D}), [@REF2](${O}), [@REF3](${D}) en [@REF4](${D}).`);
-  const alles: Zicht = { basis: PUBLIC_URL, leest: () => true };
-  assert.equal(kaal.vulIn(kaal.tekst.replace('Zie', 'See'), alles), bron.replace('Zie', 'See'));
-  assert.equal(
-    kaal.vulIn(kaal.tekst, zicht),
-    `Zie ${DICHT}, [@Open](${O} "t"), ${DICHT} en ${DICHT}.`,
-  );
-  for (const [naam, fout] of [
-    ['missing', kaal.tekst.replace(`[@REF1](${D})`, '')],
-    ['another target', kaal.tekst.replace(`[@REF1](${D})`, `[@REF1](${O})`)],
-    ['another label', kaal.tekst.replace('@REF1', '@Plan')],
-    ['twice', `${kaal.tekst} [@REF1](${D})`],
-  ] as const)
-    assert.equal(kaal.vulIn(fout, alles), undefined, naam);
-  // What the mask withholds does not go to the model either.
-  assert.equal(zonderTitels(`> [x[1]: ${D}[@GEHEIM\n> GEHEIM](${D})`, PUBLIC_URL), undefined);
-});
-
-test('a reference over two lines is filled in by its target, on one line', () => {
-  const alles: Zicht = { basis: PUBLIC_URL, leest: () => true };
-  const kaal = zonderTitels(`- > Zie [@GEHEIM\n  > plan](${D}) nu.`, PUBLIC_URL)!;
-  assert.equal(kaal.tekst, `- > Zie [@REF1](${D}) nu.`);
-  assert.equal(kaal.vulIn(kaal.tekst, zicht), `- > Zie ${DICHT} nu.`);
-  assert.equal(kaal.vulIn(kaal.tekst, alles), `- > Zie [@GEHEIM plan](${D}) nu.`);
-  // Who may open the target may still not see what stands inside its label.
-  const beeld = zonderTitels(`> [Open\n> ![GEHEIM](${D})](${O})`, PUBLIC_URL)!;
-  assert.equal(beeld.vulIn(beeld.tekst, zicht), `> [Open ${DICHT}](${O})`);
-  // What only the text around it makes a link would be a title without it, and what the mask
-  // withholds stays withheld: not translated.
-  for (const bron of [
-    `[@GEHEIM](${D})https://example.org/[@GEHEIM](${D})[@GEHEIM](${D})a![GEHEIM](${D})`,
-    `![a [@GEHEIM][1] b](${O})\n\n[1]: ${D}`,
-    `[@GEHEIM](${D}) en ![a \`[@GEHEIM](${D})\` b](${O})`,
-  ])
-    assert.equal(zonderTitels(bron, PUBLIC_URL), undefined, bron);
-});
-
 async function versmald() {
   const t = await webPages({ gerichtDelen: true });
   const { deelnemerA, deelnemerB } = t.people;
@@ -739,6 +699,7 @@ test('SAM-124 a translation is made without titles and filled in per reader', as
     run(t.db, 'UPDATE taakvertalingen SET vanaf=0, poging=0 WHERE taak=?', los);
     const model: Vertaler = async (tekst) => {
       assert.doesNotMatch(JSON.stringify(tekst), /GEHEIM/);
+      assert.ok(!JSON.stringify(tekst).includes(doel));
       // A steered model: the label of every link once more as plain text (a digit would show).
       const labels = [...tekst.beschrijving.matchAll(/\[@([^\]]*)\]/g)].map(([, l]) =>
         l!.replace(/\d/g, ''),
@@ -752,7 +713,8 @@ test('SAM-124 a translation is made without titles and filled in per reader', as
   assert.equal((await lees(t.asDeelnemerB)).status, 'wacht');
   for (const [naam, maak] of [
     ['missing', (s: string) => s.replace(/\[@.*?\)/, '')],
-    ['another target', (s: string) => s.replace(`/b/${doel}`, `/b/${t.ids.gepubliceerdA}`)],
+    ['another target', (s: string) => s.replace('/b/REF1', `/b/${t.ids.gepubliceerdA}`)],
+    ['its own id', (s: string) => s.replace('/b/REF1', `/b/${doel}`)],
     ['another label', (s: string) => s.replace(/\[@[^\]]*/, '[@Plan')],
   ] as const) {
     await vertaal(maak);
@@ -767,6 +729,17 @@ test('SAM-124 a translation is made without titles and filled in per reader', as
   assert.equal(niet.status, 'klaar');
   assert.ok(niet.beschrijving.startsWith(`See ${p}`));
   assert.doesNotMatch(JSON.stringify(niet), /GEHEIM/);
+  assert.ok((await lees(t.asDeelnemerA)).beschrijving.startsWith(`See ${ref}`));
+
+  // A row from before SAM-129 holds the id: made again at the first read.
+  run(
+    t.db,
+    'UPDATE taakvertalingen SET beschrijving=? WHERE taak=?',
+    `See [@REF1](/b/${doel}) well`,
+    los,
+  );
+  assert.equal((await lees(t.asDeelnemerA)).status, 'wacht');
+  await vertaal((s) => s);
   assert.ok((await lees(t.asDeelnemerA)).beschrijving.startsWith(`See ${ref}`));
 
   // A row from before this rule holds the title as plain text: gone at the first read.

@@ -411,14 +411,14 @@ test('SAM-158 a title in a status label in an image is masked on a page, also wh
   const ander = ' en [Ander](/b/2222222)';
   const pagina = async (tekst: string) => String(await renderPage(tekst, lezer()));
   for (const [bron, gemaskeerd, model] of [
-    [beeld(titel), beeld(dicht), beeld('[@REF1](/b/1111111)')],
-    [inCode(titel), inCode(dicht), inCode('[@REF1](/b/1111111)')],
+    [beeld(titel), beeld(dicht), beeld('[@REF1](/b/REF1)')],
+    [inCode(titel), inCode(dicht), inCode('[@REF1](/b/REF1)')],
     [
       inCode(titel, ander),
       inCode(dicht, ' en [@niet beschikbaar](/b/2222222)'),
-      inCode('[@REF1](/b/1111111)', ' en [@REF2](/b/2222222)'),
+      inCode('[@REF1](/b/REF1)', ' en [@REF2](/b/REF2)'),
     ],
-    [`> ${inCode(titel)}`, `> ${inCode(dicht)}`, `> ${inCode('[@REF1](/b/1111111)')}`],
+    [`> ${inCode(titel)}`, `> ${inCode(dicht)}`, `> ${inCode('[@REF1](/b/REF1)')}`],
   ] as const) {
     assert.match(await pagina(bron), /Geheime titel/);
     assert.equal(maskeerVerwijzingen(bron, niemand), gemaskeerd);

@@ -109,7 +109,7 @@ test('SAM-135 the translation model gets no title, and each reader their own tex
   for (const adres of OP_DE_PAGINA) {
     const bron = `Zie [GEHEIM](${adres}) hier.`;
     const kaal = zonderTitels(bron, PUBLIC_URL);
-    assert.equal(kaal?.tekst, 'Zie [@REF1](/b/1234567) hier.', adres);
+    assert.equal(kaal?.tekst, 'Zie [@REF1](/b/REF1) hier.', adres);
     const vertaald = kaal.tekst.replace('Zie', 'See').replace('hier', 'here');
     assert.equal(kaal.vulIn(vertaald, zicht), `See ${DICHT} here.`, adres);
     assert.equal(kaal.vulIn(vertaald, ieder), `See [GEHEIM](${adres}) here.`, adres);

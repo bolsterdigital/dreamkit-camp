@@ -192,7 +192,7 @@ test('SAM-138 a reading for the mask closes the pending text where the page does
   const getoond = String(renderMarkdown(gemaskeerd));
   assert.match(getoond, /<strong><span class="verwijzing-dicht"/);
   assert.doesNotMatch(getoond, /Notulen/);
-  assert.equal(zonderTitels(vet, PUBLIC_URL)?.tekst, `Zie ook **[@REF1](${D})** hier.`);
+  assert.equal(zonderTitels(vet, PUBLIC_URL)?.tekst, 'Zie ook **[@REF1](/b/REF1)** hier.');
   // Whatever the mark, the bracket and the place: no link to the target is left on the page.
   const vormen = [
     (deel: string) => `Zie ook ${deel} hier.`,

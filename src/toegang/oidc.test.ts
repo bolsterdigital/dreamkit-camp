@@ -139,7 +139,11 @@ async function refusedWith(
   assert.ok((await res.text()).includes(error.charAt(0).toUpperCase() + error.slice(1)));
 }
 
-const PROEFADRES = 'jaapstronks+proef-camp-1@bureaubolster.nl';
+/** Both forms the administrator's script gives out (SAM-162). */
+const PROEFADRESSEN = [
+  'jaapstronks+proef-camp-1@bureaubolster.nl',
+  'jaap+proef-camp-1@jaapstronks.nl',
+];
 
 test('login: an account from Dreamkit Proef links only a test address (SAM-90)', async () => {
   const t = await withPerson();
@@ -157,6 +161,19 @@ test('login: an account from Dreamkit Proef links only a test address (SAM-90)',
     'jaapstronks+proef-@bureaubolster.nl',
     'jaapstronks+proefcamp@bureaubolster.nl',
     'jaapstronks@bureaubolster.nl',
+    'jaap+proef-camp-1@jaapstronks.nl.example.org',
+    'xjaap+proef-camp-1@jaapstronks.nl',
+    'jaap+proef-@jaapstronks.nl',
+    'jaap+proefcamp@jaapstronks.nl',
+    'jaap@jaapstronks.nl',
+    // The same rule for the name in both forms.
+    'jaap+proef--camp@jaapstronks.nl',
+    'jaap+proef-camp-@jaapstronks.nl',
+    `jaap+proef-${'a'.repeat(31)}@jaapstronks.nl`,
+    `jaapstronks+proef-${'a'.repeat(31)}@bureaubolster.nl`,
+    // The mailbox of one form at the domain of the other.
+    'jaap+proef-camp-1@bureaubolster.nl',
+    'jaapstronks+proef-camp-1@jaapstronks.nl',
   ];
   for (const email of bijna) await t.owner('POST', '/v1/personen', { naam: email, email });
   await refusedWith(t, proef('z-proef-1', 'iemand@example.org'), NO_ACCESS);
@@ -170,11 +187,15 @@ test('login: an account from Dreamkit Proef links only a test address (SAM-90)',
     [],
   );
 
-  const tester = (await t.owner('POST', '/v1/personen', { naam: 'Proef', email: PROEFADRES })).body;
-  const { res, session } = await t.login(proef('z-proef-3', PROEFADRES));
-  assert.equal(res.status, 303);
-  assert.ok(session);
-  assert.equal((await t.owner('GET', `/v1/personen/${tester.id}`)).body.subject, 'z-proef-3');
+  const gelukt = [...PROEFADRESSEN, `jaap+proef-${'a'.repeat(30)}@jaapstronks.nl`];
+  for (const [i, email] of gelukt.entries()) {
+    const tester = (await t.owner('POST', '/v1/personen', { naam: 'Proef', email })).body;
+    const { res, session } = await t.login(proef(`z-proef-goed-${i}`, email));
+    assert.equal(res.status, 303, email);
+    assert.ok(session);
+    const { subject } = (await t.owner('GET', `/v1/personen/${tester.id}`)).body;
+    assert.equal(subject, `z-proef-goed-${i}`);
+  }
 });
 
 test('login: an account from another organisation links as before', async () => {

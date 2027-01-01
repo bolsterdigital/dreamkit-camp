@@ -20,7 +20,8 @@ function enhanceColumn(column, button) {
   new ResizeObserver(follow).observe(bar);
   follow();
 
-  // With tens of projects the row you are on starts below the fold.
+  // With tens of projects the row you are on starts below the fold. WebKit may run this script
+  // before the stylesheet has arrived; the column has nothing to scroll until then.
   function revealCurrent() {
     const row = column.querySelector('[aria-current]');
     if (!row || !row.getClientRects().length) return;
@@ -29,7 +30,9 @@ function enhanceColumn(column, button) {
     if (bottom > view.bottom || top < view.top)
       column.scrollTop += (top + bottom) / 2 - (view.top + view.bottom) / 2;
   }
-  revealCurrent();
+  const sheet = document.querySelector('link[rel="stylesheet"]');
+  if (sheet.sheet) revealCurrent();
+  else sheet.addEventListener('load', revealCurrent, { once: true });
 
   function toggle(next, refocus = true) {
     open = next;

@@ -297,6 +297,21 @@ async function proef(engine, browser) {
     taal('nl');
   }
 
+  /** The stylesheet arrives after the script: the marked row still comes into view (SAM-167). */
+  async function traagBlad() {
+    for (const pad of ['/p/a', '/b/' + pagina]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await page.route('**/stijl.css*', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        await route.continue();
+      });
+      await page.goto(base + pad);
+      const { y, height } = await box(kolom(page).locator('[aria-current]'));
+      assert.ok(y >= 56 && y + height <= 800, `${engine} ${pad}: actieve rij in beeld, traag blad`);
+      await page.close();
+    }
+  }
+
   async function zonderScript() {
     const page = await open('/', 320, 700, { javaScriptEnabled: false });
     assert.ok(await menu(page).isHidden());
@@ -323,11 +338,11 @@ async function proef(engine, browser) {
   }
 
   try {
-    await Promise.all([inhoud(), lade(), leespagina(), zonderScript(), inlogkaart()]);
+    await Promise.all([inhoud(), lade(), leespagina(), zonderScript(), traagBlad(), inlogkaart()]);
     // After the rest, since the language belongs to the person and not to the browser.
     await talen();
     console.log(
-      `${engine}: kolom, lade, leespagina, 4 talen, 200% tekst, zonder JavaScript en inlogkaart geslaagd.`,
+      `${engine}: kolom, lade, leespagina, 4 talen, 200% tekst, zonder JavaScript, traag stijlblad en inlogkaart geslaagd.`,
     );
   } finally {
     server.close();

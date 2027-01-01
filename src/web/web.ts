@@ -69,6 +69,7 @@ import { CSS, stijlVersie } from './stijl.ts';
 import { inboxScript, inboxAsset, passageScript } from './browserscripts.ts';
 import {
   nieuwVerzoekFormulier,
+  taakOfVerzoek,
   verzoekGegevens,
   verzoekOverzicht,
   verzoekStatus,
@@ -2449,13 +2450,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
         ${overigeTaken.length ? html`<h2>${tekstVoor('tasks')}</h2>` : ''}
         ${
           project.status === 200 && project.body.status === 'actief'
-            ? html`<p>
-                <a
-                  class="knop dreamkit-button dreamkit-button--primary"
-                  href="/p/${b.project}/taak?pagina=${b.id}"
-                  >${tekstVoor('newTask')}</a
-                >
-              </p>`
+            ? taakOfVerzoek(kopij(), b.project, b.id)
             : ''
         }
         ${

@@ -174,6 +174,21 @@ export function verzoekOverzicht(
     }`;
 }
 
+/**
+ * Under a page: a task for someone, or a request (SAM-165). Both buttons weigh the same, because
+ * wishes arrived as tasks while only "Nieuwe taak" stood there. Every member may do both.
+ */
+export const taakOfVerzoek = ({ tekst }: Kopij, project: string, pagina: string) =>
+  html`<p class="pagina-keuze">${tekst('requestOrTask', tekst('newRequest'))}</p>
+    <div class="acties pagina-vervolg">
+      <a class="knop dreamkit-button" href="/p/${project}/taak?pagina=${pagina}"
+        >${tekst('newTask')}</a
+      >
+      <a class="knop dreamkit-button" href="/p/${project}/verzoeken/nieuw"
+        >${tekst('newRequest')}</a
+      >
+    </div>`;
+
 export function nieuwVerzoekFormulier(
   kopij: Kopij,
   pad: string,

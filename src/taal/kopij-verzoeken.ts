@@ -4,6 +4,12 @@ export const verzoekTeksten = {
   requestKind: ['Verzoek', 'Request', 'Anfrage', 'Richiesta'],
   requests: ['Verzoeken', 'Requests', 'Anfragen', 'Richieste'],
   newRequest: ['Nieuw verzoek', 'New request', 'Neue Anfrage', 'Nuova richiesta'],
+  requestOrTask: [
+    'Wil je iets laten aanpassen of toevoegen? Kies dan {0}. Een taak is voor iets wat iemand moet doen.',
+    'Would you like something changed or added? Choose {0}. A task is for something someone needs to do.',
+    'Möchtest du etwas ändern oder hinzufügen lassen? Wähle {0}. Eine Aufgabe ist für etwas, das jemand erledigen soll.',
+    'Vuoi far modificare o aggiungere qualcosa? Scegli {0}. Un’attività è per qualcosa che qualcuno deve fare.',
+  ],
   requestType: [
     'Wat wil je doorgeven?',
     'What would you like to share?',

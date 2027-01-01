@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { raw, saveButton, saved, source } from './pagina-bewaarproef.mjs';
+import { logUit } from './uitloggen.mjs';
 
 export async function verifieerAfgeslotenKlad({ t, context, open, publish, count, base }) {
   for (const [role, action] of [
@@ -212,8 +213,7 @@ export async function verifieerKladRechten({ t, context, open, base }) {
     ),
     true,
   );
-  await page.locator('form[action="/auth/uitloggen"] button:visible').first().click();
-  await page.waitForURL(base + '/');
+  await logUit(page);
   assert.equal(
     await page.evaluate(
       () => Object.keys(sessionStorage).filter((key) => key.startsWith('camp-werk:')).length,

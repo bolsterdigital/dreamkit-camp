@@ -8,7 +8,7 @@ const markdownParser = readFileSync(require.resolve('markdown-it/browser'), 'utf
   /\n\/\/# sourceMappingURL=[^\n]*\n?$/,
   '',
 );
-const header = ['inbox.js', 'afbeelding-upload.js'].map(readScript).join('\n');
+const header = ['inbox.js', 'kolom.js', 'afbeelding-upload.js'].map(readScript).join('\n');
 const editor = [
   header,
   markdownParser,
@@ -38,6 +38,11 @@ export function inboxAsset(path: string) {
 }
 
 export const inboxScript = (variant?: string) => (variant === '1' ? editor : header);
-export const passageScript = ['mention-keys.js', 'passages.js', 'passageconcepten.js']
+export const passageScript = [
+  'mention-keys.js',
+  'passage-venster.js',
+  'passages.js',
+  'passageconcepten.js',
+]
   .map(readScript)
   .join('\n');

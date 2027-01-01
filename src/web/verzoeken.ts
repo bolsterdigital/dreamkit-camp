@@ -128,14 +128,18 @@ export function verzoekOverzicht(
   status: VerzoekStatus | undefined,
   verzoeken: VerzoekRij[],
   overzichtslink: (href: string, titel: string, meta: Html) => Html,
-  moment: (datum: string) => Html,
+  lijstMoment: (iso: string) => Html,
 ) {
   const open = (b: VerzoekRij) => Number(b.verzoek_status !== null && OPEN.has(b.verzoek_status));
   const gesorteerd = [...verzoeken].sort(
     (a, b) =>
       open(b) - open(a) || b.aantal_steun - a.aantal_steun || verloop(b).localeCompare(verloop(a)),
   );
-  return html`<p><a class="knop" href="${pad}/nieuw">${kopij.tekst('newRequest')}</a></p>
+  return html`<p>
+      <a class="knop dreamkit-button dreamkit-button--primary" href="${pad}/nieuw"
+        >${kopij.tekst('newRequest')}</a
+      >
+    </p>
     <form method="get" action="${pad}" class="projectfilter verzoekfilter">
       <label for="verzoek-status">${kopij.tekst('status')}</label>
       <select id="verzoek-status" name="status">
@@ -147,7 +151,7 @@ export function verzoekOverzicht(
             </option>`,
         )}
       </select>
-      <button type="submit" class="knop knop-stil">${kopij.tekst('filterProject')}</button>
+      <button type="submit" class="knop dreamkit-button">${kopij.tekst('filterProject')}</button>
     </form>
     ${
       gesorteerd.length
@@ -161,7 +165,7 @@ export function verzoekOverzicht(
                     html`${b.verzoek ? html`${kopij.tekst(KORTE_TYPE_LABELS[b.verzoek.type])} · ` : ''}
                       ${b.verzoek_status ? html`${kopij.tekst(verzoekStatusLabels[b.verzoek_status])} · ` : ''}
                       ${kopij.tekst(b.aantal_steun === 1 ? 'requestSupportCountOne' : 'requestSupportCountMany', b.aantal_steun)}
-                      <br />${kopij.html('requestActivity', moment(verloop(b)))}`,
+                      <br />${kopij.html('requestActivity', lijstMoment(verloop(b)))}`,
                   )}
                 </li>`,
             )}
@@ -180,7 +184,7 @@ export function nieuwVerzoekFormulier(
   const { tekst, html: zin } = kopij;
   const supportLink = html`<a href="https://support.dreamkit.eu">support.<wbr />dreamkit.eu</a>`;
   const type = verzoekType(keuze);
-  const terug = html`<a class="knop knop-stil" href="${pad}">${tekst('back')}</a>`;
+  const terug = html`<a class="knop dreamkit-button" href="${pad}">${tekst('back')}</a>`;
   const melding = weigering
     ? html`<p class="fout" id="verzoek-fout" role="alert">${weigering.fout}</p>`
     : '';
@@ -201,7 +205,9 @@ export function nieuwVerzoekFormulier(
               >`,
           )}
         </fieldset>
-        <button class="knop" type="submit">${tekst('requestContinue')}</button>
+        <button class="knop dreamkit-button dreamkit-button--primary" type="submit">
+          ${tekst('requestContinue')}
+        </button>
       </form>`;
 
   const foutBij = (apiVeld: string) =>
@@ -288,7 +294,9 @@ ${invoer[veld] ?? ''}</textarea>`;
       }
       ${gebied('tekst', tekst('requestNotes'), '', TEXT_MAX)}
       <div class="acties verzoekacties">
-        <button class="knop" type="submit">${tekst('requestSubmit')}</button>
+        <button class="knop dreamkit-button dreamkit-button--primary" type="submit">
+          ${tekst('requestSubmit')}
+        </button>
         ${terug}
       </div>
     </form>`;
@@ -358,7 +366,9 @@ export function verzoekGegevens(
                   ? html`<p>${tekst('requestConfirmQuestion')}</p>
                       <form method="post" action="${pad}/bevestigen">
                         <input type="hidden" name="samenvatting_op" value="${b.samenvatting_op}" />
-                        <button type="submit" class="knop">${tekst('requestConfirm')}</button>
+                        <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
+                          ${tekst('requestConfirm')}
+                        </button>
                       </form>
                       <p><a href="#reacties">${tekst('requestReply')}</a></p>`
                   : ''
@@ -376,7 +386,9 @@ export function verzoekGegevens(
                         maxlength="${TEXT_MAX}"
                       >
 ${fout?.samenvatting ?? b.samenvatting ?? ''}</textarea>
-                      <button type="submit" class="knop">${tekst('save')}</button>
+                      <button type="submit" class="knop dreamkit-button dreamkit-button--primary">
+                        ${tekst('save')}
+                      </button>
                     </form>
                   </details>`
                 : ''
@@ -399,7 +411,7 @@ ${fout?.samenvatting ?? b.samenvatting ?? ''}</textarea>
           : html`<form method="post" action="${pad}/steun">
               <button
                 type="submit"
-                class="knop knop-stil"
+                class="knop dreamkit-button"
                 name="steun"
                 value="${steunt ? 'uit' : 'aan'}"
               >

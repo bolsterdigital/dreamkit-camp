@@ -114,7 +114,7 @@ export function priveRoutes({
         me,
         html`${draft.kladsleutel ? bevestigdeWerk(draft.kladsleutel, draft.project, draft) : ''}
           ${bevestigdeWerk(id, draft.project, draft)}
-          <h1>${tekstVoor('shareDestination', project.body.naam)}</h1>
+          <h1 class="dreamkit-title">${tekstVoor('shareDestination', project.body.naam)}</h1>
           <p>${tekstVoor('editorPrivate')} · ${tekstVoor('privateRevision', draft.revisie)}</p>
           <h2 class="deel-titel">${draft.titel}</h2>
           ${await voorbeeld(me, draft.project, id, draft.bijlagen, draft.tekst, true)}

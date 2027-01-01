@@ -16,6 +16,7 @@ import { cursorRaceProof, structureFlow } from './lib/pagina-editor-structuur.mj
 
 import { canvasFlow } from './lib/pagina-editor-canvas.mjs';
 import { layoutGate } from './lib/pagina-editor-gate.mjs';
+import { kleurtBijHover, uitgekleurd } from './lib/knopstijl.mjs';
 
 const out = '.scratch/sam118';
 await mkdir(out, { recursive: true });
@@ -744,9 +745,7 @@ async function writingProof(browser, name) {
   await desktop.waitForURL(/\/p\/a$/);
   await desktop.goto(local + newPath);
   const moreToggle = desktop.locator('[data-editor-more] > summary');
-  const normal = await moreToggle.evaluate((el) => getComputedStyle(el).backgroundColor);
-  await moreToggle.hover();
-  assert.notEqual(await moreToggle.evaluate((el) => getComputedStyle(el).backgroundColor), normal);
+  await kleurtBijHover(moreToggle);
   await desktop.mouse.down();
   assert.notEqual(await moreToggle.evaluate((el) => getComputedStyle(el).transform), 'none');
   await desktop.mouse.up();
@@ -754,6 +753,7 @@ async function writingProof(browser, name) {
   assert.equal(await disabled.isDisabled(), true);
   const disabledColor = await disabled.evaluate((el) => getComputedStyle(el).backgroundColor);
   await disabled.hover();
+  await uitgekleurd(disabled);
   assert.equal(
     await disabled.evaluate((el) => getComputedStyle(el).backgroundColor),
     disabledColor,

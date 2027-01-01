@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { chromium, webkit } from 'playwright';
 import { serve } from '@hono/node-server';
 import { PUBLIC_URL, twoProjects } from '../src/testing.ts';
+import { kleurtBijHover } from './lib/knopstijl.mjs';
 
 const state = await twoProjects();
 const api = '/v1/paginas/' + state.ids.gepubliceerdA;
@@ -93,6 +94,7 @@ async function checkButtons(buttons, context, minimum) {
       if (box.width < 44 || box.height < 44 || box.left < 0 || box.right > innerWidth) return false;
       const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
       for (let node = text.nextNode(); node; node = text.nextNode()) {
+        if (node.parentElement.closest('.sr-only')) continue;
         for (const word of node.textContent.matchAll(/\S+/g)) {
           const range = document.createRange();
           range.setStart(node, word.index);
@@ -100,13 +102,10 @@ async function checkButtons(buttons, context, minimum) {
           const rects = [...range.getClientRects()];
           if (
             rects.length !== 1 ||
-            rects.some(
-              (r) =>
-                r.left < box.left ||
-                r.right > box.right ||
-                r.top < box.top ||
-                r.bottom > box.bottom,
-            )
+            rects[0].left < box.left ||
+            rects[0].right > box.right ||
+            rects[0].top < box.top ||
+            rects[0].bottom > box.bottom
           )
             return false;
         }
@@ -534,7 +533,7 @@ async function checkPassages() {
   await page.keyboard.press('Escape');
   await button.waitFor({ state: 'hidden' });
   await page.evaluate(() => getSelection().removeAllRanges());
-  await selectRange(page.locator('.wacht, .kop .merk').first(), 2);
+  await selectRange(page.locator('.wacht, .kop .merknaam').first(), 2);
   assert.equal(await button.isVisible(), false);
   await selectWithMouse(page, paragraph, quote.length);
   await button.waitFor();
@@ -550,7 +549,7 @@ async function checkPassages() {
   assert.equal(await options(composer(page)).count(), 2);
   const overlay = await composer(page).locator('[data-mention-suggestions]').boundingBox();
   const fieldBounds = await field.boundingBox();
-  assert.ok(overlay.x > fieldBounds.x);
+  assert.ok(overlay.x > fieldBounds.x || overlay.x + overlay.width === 1280 - 6);
   assert.ok(overlay.y > fieldBounds.y);
   await field.press('Enter');
   assert.match(await field.inputValue(), /\n/);
@@ -1072,9 +1071,7 @@ async function checkPassages() {
       );
       await checkButtons(actions, locale + ' acties ' + width, 4);
       const close = actions.first();
-      const base = await close.evaluate((el) => getComputedStyle(el).backgroundColor);
-      await close.hover();
-      assert.notEqual(await close.evaluate((el) => getComputedStyle(el).backgroundColor), base);
+      await kleurtBijHover(close);
       const before = await close.evaluate((el) => getComputedStyle(el).transform);
       const box = await close.boundingBox();
       await screen.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

@@ -128,7 +128,7 @@ export function paginaOpslagRoutes({
       me,
       html`
         ${bevestigdeWerk(w.id, w.project, w)}
-        <h1>${tekstVoor('shareDestination', project.body.naam)}</h1>
+        <h1 class="dreamkit-title">${tekstVoor('shareDestination', project.body.naam)}</h1>
         <p>
           ${tekstVoor('audienceCurrent', huidigeLezers)} ·
           ${tekstVoor('privateRevision', w.revisie)}
@@ -184,10 +184,14 @@ export function paginaOpslagRoutes({
                   <input type="hidden" name="verzoek" value="${invoer.verzoek}" />
                   <input type="hidden" name="status" value="${status}" />
                   <div class="knoppen">
-                    <button class="knop" name="delen" value="zonder">
+                    <button
+                      class="knop dreamkit-button dreamkit-button--primary"
+                      name="delen"
+                      value="zonder"
+                    >
                       ${tekstVoor(status === 'concept' ? 'workManagers' : 'workPublish')}
                     </button>
-                    <button class="knop knop-stil" name="delen" value="annuleren">
+                    <button class="knop dreamkit-button" name="delen" value="annuleren">
                       ${tekstVoor('cancel')}
                     </button>
                   </div>

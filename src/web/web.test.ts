@@ -112,7 +112,7 @@ test('mijn taken: my tasks across my projects, and the briefings I may read', as
   assert.ok(!page.includes(ids.conceptA), 'a concept is not for a deelnemer');
 });
 
-test('comments show short dates while preserving the original timestamp', async () => {
+test('comments show day and time while preserving the original timestamp', async () => {
   const t = await pages();
   const posted = '2026-12-03T19:50:00.000Z';
   t.at(posted);
@@ -120,12 +120,10 @@ test('comments show short dates while preserving the original timestamp', async 
   assert.equal((await t.deelnemerA.post(path + '/reacties', { tekst: 'Een reactie' })).status, 303);
 
   for (const [now, label] of [
-    [posted, 'Zojuist'],
-    ['2026-12-03T20:02:00Z', '12m'],
-    ['2026-12-03T21:50:00Z', '2u'],
-    ['2026-12-03T23:10:00Z', '1d'], // The calendar date has changed in Amsterdam.
-    ['2026-12-06T09:00:00Z', '3d'],
-    ['2026-12-07T09:00:00Z', '3 dec'],
+    [posted, 'vandaag 20:50'],
+    ['2026-12-03T21:50:00Z', 'vandaag 20:50'],
+    ['2026-12-03T23:10:00Z', 'gisteren 20:50'], // The calendar date has changed in Amsterdam.
+    ['2026-12-06T09:00:00Z', '3 dec, 20:50'],
   ] as const) {
     t.at(now);
     const res = await t.deelnemerA.get(path);

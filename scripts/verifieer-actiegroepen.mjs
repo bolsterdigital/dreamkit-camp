@@ -43,7 +43,7 @@ assert.equal(
   (await state.owner('PATCH', '/v1/projecten/b', { status: 'gearchiveerd' })).status,
   200,
 );
-const kopSelector = '.kop .acties';
+const kopSelector = '.kop :is(.dreamkit-bar__button, .camp-menu > summary)';
 
 const proef = [
   ['start', '/', '.projectfilter, .wacht .acties', 3],
@@ -91,12 +91,12 @@ try {
           .all())
           await details.click();
         await browserPage.evaluate(() => document.fonts.ready);
-        const groups = { kop: kopSelector, pagina: selector };
+        const groups = { kop: kopSelector, pagina: `:is(${selector}) .knop` };
         const metrics = await browserPage.evaluate((groups) => {
           const failures = [];
           const actions = { kop: 0, pagina: 0 };
           for (const [group, selector] of Object.entries(groups)) {
-            for (const action of document.querySelectorAll(`:is(${selector}) .knop`)) {
+            for (const action of document.querySelectorAll(selector)) {
               const bounds = action.getBoundingClientRect();
               if (!action.checkVisibility() || !bounds.width || !bounds.height) continue;
               actions[group]++;
@@ -109,7 +109,11 @@ try {
                 failures.push({ label: action.textContent.trim(), bounds: bounds.toJSON() });
               const text = document.createTreeWalker(action, NodeFilter.SHOW_TEXT);
               for (let node = text.nextNode(); node; node = text.nextNode()) {
-                if (node.parentElement.closest('.sr-only, .sr-inbox')) continue;
+                if (
+                  !node.parentElement.checkVisibility() ||
+                  node.parentElement.closest('.sr-only, .sr-inbox')
+                )
+                  continue;
                 for (const word of node.textContent.matchAll(/\S+/g)) {
                   const range = document.createRange();
                   range.setStart(node, word.index);
@@ -143,7 +147,7 @@ try {
         }, groups);
         const label = `${locale} ${width}px ${name}`;
         assert.equal(metrics.lang, locale.split('-')[0], label);
-        assert.equal(metrics.actions.kop, width === 320 ? 2 : 1, `${label} kopacties`);
+        assert.equal(metrics.actions.kop, 1, `${label} kopacties`);
         assert.equal(metrics.actions.pagina, expectedPageActions, `${label} pagina-acties`);
         assert.deepEqual(metrics.failures, [], label);
         assert.equal(metrics.scroll, width, label);

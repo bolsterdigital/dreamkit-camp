@@ -69,7 +69,11 @@ async function checkHeader(page) {
           return false;
         const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         for (let node = text.nextNode(); node; node = text.nextNode()) {
-          if (node.parentElement.closest('.inbox-badge')) continue;
+          if (
+            !node.parentElement.checkVisibility() ||
+            node.parentElement.closest('.inbox-badge, .sr-only, .merknaam')
+          )
+            continue;
           for (const word of node.textContent.matchAll(/\S+/g)) {
             const range = document.createRange();
             range.setStart(node, word.index);
@@ -138,12 +142,12 @@ async function checkRoutesWithoutScript(browser, engine) {
       await page.goto(task);
       await page.evaluate(() => document.fonts.ready);
       assert.equal(await page.locator('html').getAttribute('lang'), lang);
-      assert.equal(await page.locator('.merk').getAttribute('href'), '/');
+      assert.equal(await page.locator('.dreamkit-menu__brand').getAttribute('href'), '/');
       const badge = page.locator(
-        width === 160 ? '.menu-stip .inbox-badge' : '#meldingen-link .inbox-badge',
+        width !== 1280 ? '.menu-stip .inbox-badge' : '#meldingen-link .inbox-badge',
       );
       assert.ok(await badge.isVisible());
-      const { dreamkit, panel, menuRows, camp, campPanel, inbox } = menus(page);
+      const { dreamkit, panel, menuRows, camp, campPanel } = menus(page);
       assert.ok(await panel.isHidden());
       await checkHeader(page);
       const proseLink = page.getByRole('link', { name: 'de weekplanning' });
@@ -185,18 +189,12 @@ async function checkRoutesWithoutScript(browser, engine) {
       await page.keyboard.press('Space');
       assert.ok(await panel.isHidden());
       if (width !== 1280) {
-        if (width !== 160) {
-          await page.keyboard.press(tabKey(engine));
-          assert.ok(await hasFocus(inbox));
-        }
         await page.keyboard.press(tabKey(engine));
         assert.ok(await hasFocus(camp));
         await page.keyboard.press('Enter');
-        assert.equal(await campPanel.locator('bdi').textContent(), 'Robin Voorbeeld');
-        if (width === 160) {
-          await page.keyboard.press(tabKey(engine));
-          assert.ok(await hasFocus(campPanel.locator('.menu-inbox')));
-        }
+        assert.equal(await campPanel.locator('.menu-naam').textContent(), 'Robin Voorbeeld');
+        await page.keyboard.press(tabKey(engine));
+        assert.ok(await hasFocus(campPanel.locator('.menu-inbox')));
         await checkHeader(page);
         if (lang === 'de')
           await page.screenshot({ path: `${scratch}/${engine}-camp-${width}.png` });

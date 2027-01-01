@@ -356,6 +356,8 @@ async function wereld(rol: Rol, gerichtDelen: boolean) {
     routes: t.app.routes,
     /** Pages that no link on another page leads to. */
     ingangen: [
+      // First, or another page stands for this kind of form: the order of a list hangs on random ids.
+      `/b/${ids.conceptA}/bewerken`,
       '/',
       '/meldingen',
       `/c/${gedeeld.id}`,

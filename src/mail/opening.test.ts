@@ -214,6 +214,40 @@ test('a particle of a name is no name: it stays in the text where it stands alon
   );
 });
 
+test('each side of an apostrophe in a name stays in too, from two letters', async (t) => {
+  const { schrijver, gevraagd } = claude();
+  const w = await world(t, schrijver);
+  for (const [naam, email] of [
+    ['D’Angelo Russell', 'da@example.org'],
+    ["Ruud d'Hondt", 'rh@example.org'],
+    ['Anne-Marie O’Brien-Smit', 'am@example.org'],
+    ["Jan 'Bolle' Jansen", 'jb@example.org'],
+    ['Maarten ’t Hart', 'mh@example.org'],
+    ['Lia Dell’Acqua', 'la@example.org'],
+    ['Keola Kaʻahu', 'kk@example.org'],
+  ])
+    assert.equal((await w.owner('POST', '/v1/personen', { naam, email })).status, 201, naam);
+  const gevallen: [string, string][] = [
+    ['Angelo, Hondt, Brien en Bolle', '(name), (name), (name) en (name)'],
+    ["D'Angelo, d’Hondt, O'Brien en 'Bolle'", '(name), (name), (name) en (name)'],
+    ['ANGELO’s plan, Briens plan, Smit', '(name) plan, (name) plan, (name)'],
+    // Two apostrophes that are rarely typed: U+201B, and U+02BB, which Unicode calls a letter.
+    ['O‛Brien, OʻBrien en Ka’ahu', '(name), (name) en (name)'],
+    // One letter is no name, and neither is the article before an Italian one.
+    ['’t Is d of O: il tema dell’arte', "'t Is d of O: il tema dell'arte"],
+    // As before: without its apostrophe it is another word.
+    ['DAngelo, dHondt', 'DAngelo, dHondt'],
+  ];
+  for (const [i, [titel]] of gevallen.entries())
+    await w.taak({ titel, deadline: `2026-12-${10 + i}` });
+  assert.equal((await w.tick()).length, 1);
+  const { items } = JSON.parse(JSON.parse(gevraagd[0]!.body).messages[0].content);
+  assert.deepEqual(
+    items.map((item: { title: string }) => item.title),
+    gevallen.map(([, verwacht]) => verwacht),
+  );
+});
+
 test('no call without the switch, without an organisation, or for a single point', async (t) => {
   for (const opening of [false, null]) {
     const { schrijver, gevraagd } = claude();
@@ -386,6 +420,9 @@ test('an answer passes only as plain text with the right number and nothing to c
     // A colon with a space after it, a time, a short number and a second date are no number to call.
     'Er wachten 2 punten op je: begin met de poster, die is om 14:30 uur nodig.',
     'Er wachten 2 punten op je. Begin met de poster voor 14 020 bezoekers op 9 en 10 december.',
+    // A word between two numbers keeps them apart, and so does a letter when they are short.
+    'Er wachten 2 punten op je. Begin met de begroting van 2026 en 2027.',
+    'Er wachten 2 punten op je. Begin met de poster, die is over 3 à 4 dagen nodig.',
   ])
     assert.equal(keur(` ${goed}\n`, bron), goed);
   for (const fout of [
@@ -415,6 +452,13 @@ test('an answer passes only as plain text with the right number and nothing to c
     "Er wachten 2 punten op je. Bel 06'1234'5678 nu.",
     'Er wachten 2 punten op je. Bel 06:1234:5678 nu.',
     'Er wachten 2 punten op je. Bel 0800–1234 nu.',
+    // One letter between the digits: an x, a long vowel mark, an apostrophe, a blank one.
+    'Er wachten 2 punten op je. Bel 06x1234x5678 nu.',
+    'Er wachten 2 punten op je. Bel 06 X 1234 X 5678 nu.',
+    'Er wachten 2 punten op je. Bel 06ー1234ー5678 nu.',
+    'Er wachten 2 punten op je. Bel 06\uff701234\uff705678 nu.',
+    'Er wachten 2 punten op je. Bel 06ʼ1234ʼ5678 nu.',
+    'Er wachten 2 punten op je. Bel 06123\u316445678 nu.',
     // Digits of another script.
     'Er wachten 2 punten op je. Bel ٠٦١٢٣٤٥٦٧٨ nu.',
     'Er wachten 2 punten op je. Bel ０６１２３４５６７８ nu.',
@@ -427,6 +471,12 @@ test('an answer passes only as plain text with the right number and nothing to c
     'Er wachten 3 punten op je. Begin met de poster van 2 december.',
     'Op 9 december is de poster nodig, het eerste van je 2 punten.',
     'Er wachten ٢ punten op je. Begin met de poster.',
+    // And it ends there.
+    'Er wachten 2.000 punten op je. Begin met de poster.',
+    'Er wachten 2 000 punten op je. Begin met de poster.',
+    'Er wachten 2\u202f000 punten op je. Begin met de poster.',
+    'Er wachten 2,5 punten op je. Begin met de poster.',
+    'Er wachten 2 à 3 punten op je. Begin met de poster.',
     'Er wachten 2 punten op je. Begin met [de poster] nu.',
     'Er wachten 2 punten op je. Begin met <b>de poster</b> nu.',
     'Er wachten 2 punten op je. Begin met **de poster** nu.',

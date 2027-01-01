@@ -54,7 +54,7 @@ function magNaarModel(db: Db, projecten: number[]): boolean {
 /** Words of a name that are no name: on their own they stay in the text. */
 const TUSSENVOEGSEL = new Set(
   `van de der den het ten ter te von zu und di da del della la le el al bin en
-   in op aan uit voor tot bij onder over`.split(/\s+/),
+   in op aan uit voor tot bij onder over dell dall degl`.split(/\s+/),
 );
 /** A part of a name counts with two letters or more: not the 't of in 't Veld. */
 const letters = (deel: string) => deel.replace(/[^\p{L}\p{N}]/gu, '').length;
@@ -62,15 +62,16 @@ const letterlijk = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * The names of everyone in Camp as one pattern: the whole name, each word of it, and each side
- * of a hyphen in a word, so Çelik of Çelik-de Wit and Anne of Anne-Marie are names too. Not a
- * name written without its accent or apostrophe, as one word, or with a digit to it.
+ * of a hyphen or an apostrophe in a word, so Çelik of Çelik-de Wit and Angelo of D'Angelo are
+ * names too. Not a name written without its accent or apostrophe, as one word, or with a digit
+ * to it.
  */
 function naamPatroon(db: Db): RegExp {
   const namen = new Set<string>();
   for (const { naam } of all(db, 'SELECT naam FROM personen')) {
     const heel = zichtbaar(String(naam)).trim();
     const woorden = heel.split(/[^\p{L}\p{N}'-]+/u);
-    const delen = woorden.flatMap((woord) => [woord, ...woord.split('-')]);
+    const delen = woorden.flatMap((woord) => [woord, ...woord.split('-'), ...woord.split(/[-']/)]);
     if (heel) namen.add(heel);
     for (const deel of delen)
       if (letters(deel) > 1 && !TUSSENVOEGSEL.has(deel.toLowerCase())) namen.add(deel);
@@ -85,11 +86,12 @@ function naamPatroon(db: Db): RegExp {
 
 /**
  * One way to write a character, and none that does not show. An apostrophe is the straight one,
- * whatever keyboard or word processor made it: a name and a text have to agree on it.
+ * whatever keyboard or word processor made it: a name and a text have to agree on it. That goes
+ * for U+02BB too, which Unicode calls a letter.
  */
 const zichtbaar = (s: string) =>
   s
-    .replace(/[’‘ʼ′´`]/g, "'")
+    .replace(/[’‘‛ʼʻ′´`]/g, "'")
     .normalize('NFKC')
     .replace(/\p{Cf}/gu, '');
 
@@ -156,6 +158,12 @@ export const vingerafdruk = (bron: Bron) =>
   createHash('sha256').update(JSON.stringify(bron)).digest('hex');
 
 /**
+ * Digits of any script that read as one number, whatever stands between them: one letter too, as
+ * in 06x1234, but not a word.
+ */
+const CIJFERS = /\p{Nd}(?:[^\p{L}\p{Nd}]*(?:\p{L}[^\p{L}\p{Nd}]*)?\p{Nd})*/gu;
+
+/**
  * The answer as it may stand in a mail, or undefined. It is plain text for someone who trusts
  * this mail: nothing a mail program makes a link or a number to call of, no markup, no more than
  * two sentences, and the right number of points. Too strict costs nothing: the fixed sentence
@@ -165,20 +173,22 @@ export function keur(antwoord: string, { items_total }: Bron): string | undefine
   const tekst = antwoord.trim();
   const gelezen = tekst.normalize('NFKC');
   const zinnen = gelezen.match(/(?<!\d)[.!?]+(?=\s|$)/g)?.length ?? 0;
+  const getallen = gelezen.match(CIJFERS) ?? [];
   const goed =
     tekst.length >= 20 &&
     tekst.length <= 320 &&
     !/[\p{C}\p{Zl}\p{Zp}]/u.test(tekst) &&
     !/[<>[\]{}()|\\/`*_#@~^=]/.test(gelezen) &&
     !/[\p{L}\p{N}][.。․]\p{L}{2,}/u.test(gelezen) &&
-    // A number to call: six digits of any script with no letter between them, whatever else is.
-    !/\p{Nd}(?:[^\p{L}\p{Nd}]*\p{Nd}){5,}/u.test(gelezen) &&
+    // A number to call has six digits or more.
+    getallen.every((getal) => getal.match(/\p{Nd}/gu)!.length < 6) &&
     // A scheme and what it opens, as in tel:112.
     !/\p{L}:\S/u.test(gelezen) &&
     /[.!?]$/.test(gelezen) &&
     zinnen <= 2 &&
-    // The first number is how many points there are, not one that stands somewhere.
-    gelezen.match(/\p{Nd}+/u)?.[0] === String(items_total);
+    // The first number is how many points there are, not one that stands somewhere, and it ends
+    // there: 2.000 is not 2.
+    getallen[0] === String(items_total);
   return goed ? tekst : undefined;
 }
 

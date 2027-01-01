@@ -282,12 +282,12 @@ test('a text over 100.000 tekens gets its own line; the limit counts after line 
   assert.equal(te.body.error, 'tekst: is te lang: hooguit 100.000 tekens');
   const klaar = await owner('PATCH', `/v1/paginas/${id}`, { klaar_als: 'x'.repeat(100_001) });
   assert.equal(klaar.body.error, 'klaar_als: is te lang: hooguit 100.000 tekens');
-  // Same rule for a comment on a task.
-  const taak = (await owner('POST', '/v1/taken', { project: 'a', titel: 'T' })).body.id;
-  const reactie = await asDeelnemerA('POST', `/v1/taken/${taak}/reacties`, {
-    tekst: 'x'.repeat(100_001),
-  });
-  assert.equal(reactie.body.error, 'tekst: is te lang: hooguit 100.000 tekens');
+  // Same rule for the description of a task; a comment has its own (SAM-155, reacties.test.ts).
+  const taak = (beschrijving: string) =>
+    asDeelnemerA('POST', '/v1/taken', { project: 'a', titel: 'T', beschrijving });
+  const beschrijving = await taak('x'.repeat(100_001));
+  assert.equal(beschrijving.body.error, 'beschrijving: is te lang: hooguit 100.000 tekens');
+  assert.equal((await taak('x'.repeat(100_000))).status, 201);
   // 50.000 line breaks as \r\n are 100.000 tekens after normalising: that fits, as in a text area.
   const precies = await owner('PATCH', `/v1/paginas/${id}`, { tekst: '\r\n'.repeat(50_000) });
   assert.equal(precies.status, 200, JSON.stringify(precies.body));

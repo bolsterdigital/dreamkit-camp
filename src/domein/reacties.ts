@@ -1,5 +1,6 @@
 import { all, get, run, type Db } from '../opslag/db.ts';
-import { conflict, forbidden, notFound } from '../errors.ts';
+import { REACTIE_MAX, REACTIE_TE_LANG } from '../api/bodies.ts';
+import { conflict, forbidden, invalid, notFound } from '../errors.ts';
 import { logEvent, logVervangen, type Ctx } from './events.ts';
 import { metReactieAfbeeldingen } from '../opslag/afbeeldingen.ts';
 import { herstelVerwijzingen } from './verwijzingen.ts';
@@ -21,6 +22,16 @@ export function gesprek(db: Db, doel: Doel, id: string) {
     doel === 'taken' ? { ...reactie, beurt: beurtVan(verlegt_beurt) } : reactie,
   );
   return metReactieAfbeeldingen(db, doel, id, reacties);
+}
+
+/**
+ * A comment as it is stored holds at most REACTIE_MAX characters (SAM-155), so this comes after
+ * `herstelVerwijzingen`. One left as it was (`oud`) passes: it can be from before this rule.
+ */
+export function begrensReactie(tekst: string, oud: string) {
+  if (tekst !== oud && tekst.length > REACTIE_MAX)
+    throw invalid(`tekst: ${REACTIE_TE_LANG}`, 'tekst');
+  return tekst;
 }
 
 function paginaVoorReactie(db: Db, id: string) {
@@ -93,12 +104,14 @@ export function veranderReactie(
   );
   const actie = tekst === null ? 'ingetrokken' : 'bewerkt';
   const vervangen: string[] = [];
+  const oud = String(row.tekst);
+  const nieuw = herstelVerwijzingen(tekst, oud, ctx.zicht, () => vervangen.push('reactie')) ?? '';
+  begrensReactie(nieuw, oud);
   const bewaar = () =>
     run(
       ctx.db,
       `UPDATE reacties SET tekst = ?, ${actie} = ? WHERE id = ?`,
-      herstelVerwijzingen(tekst, String(row.tekst), ctx.zicht, () => vervangen.push('reactie')) ??
-        '',
+      nieuw,
       ctx.now,
       reactie,
     );

@@ -773,7 +773,7 @@ test('a beheerder closes a task reported done in the app; a deelnemer sees no su
   assert.ok(voorBeheerder.includes(`action="/t/${ids.taakA}/afronden"`));
   assert.ok(voorBeheerder.includes(`formaction="/t/${ids.taakA}/heropenen"`));
   assert.ok(voorBeheerder.includes(`formaction="/t/${ids.taakA}/vervallen"`));
-  assert.match(voorBeheerder, /id="afhandelen-tekst"[^>]*maxlength="100000"/);
+  assert.match(voorBeheerder, /id="afhandelen-tekst"[^>]*maxlength="10000"/);
 
   // A deelnemer who posts it anyway: refused with the API's line, nothing changes.
   const crafted = await deelnemerA.post(`/t/${ids.taakA}/afronden`, { tekst: '' });

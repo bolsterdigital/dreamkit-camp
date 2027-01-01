@@ -590,16 +590,13 @@ test('saving unchanged from the browser, which posts \r\n: no new version, `gewi
   );
 });
 
-test('every text area carries maxlength 100000, the limit the API holds (SAM-16)', async () => {
-  const { beheerderA, deelnemerA, ids } = await pages();
+test('every text area of a page carries maxlength 100000, the limit the API holds (SAM-16)', async () => {
+  const { beheerderA, ids } = await pages();
   const form = await beheerderA.get(`/b/${ids.gepubliceerdA}/bewerken`);
   for (const name of ['tekst', 'klaar_als'])
     assert.match(form.text, new RegExp(`name="${name}"[^>]*maxlength="100000"`), name);
   const nieuw = await beheerderA.get('/p/a/nieuw');
   assert.match(nieuw.text, /name="tekst"[^>]*maxlength="100000"/);
-  const taak = await deelnemerA.get(`/t/${ids.taakA}`);
-  for (const id of ['reactie-tekst', 'klaar-tekst'])
-    assert.match(taak.text, new RegExp(`id="${id}"[^>]*maxlength="100000"`), id);
 });
 
 // SAM-17: the beheerder's actions on the task page, and the project's open tasks per person.

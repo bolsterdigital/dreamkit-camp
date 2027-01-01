@@ -141,10 +141,10 @@ test('SAM-138 each answer has its own budget, and saving does not count', async 
   const pad = `/v1/taken/${taakA}`;
   const tekst = vol(TEXT_MAX - 1000);
   for (let i = 0; i < 6; i++)
-    assert.equal((await t.asDeelnemerA('POST', `${pad}/reacties`, { tekst })).status, 201);
-  // Equal texts are one reading, so each gets its own.
+    assert.equal((await t.asDeelnemerA('POST', `${pad}/reacties`, { tekst: 'x' })).status, 201);
+  // As long as they could be before SAM-155. Equal texts are one reading, so each gets its own.
   for (let i = 0; i < 6; i++)
-    t.db.prepare('UPDATE reacties SET tekst = tekst || ? WHERE id = ?').run(String(i), i + 1);
+    t.db.prepare('UPDATE reacties SET tekst = ? WHERE id = ?').run(tekst + String(i), i + 1);
   const beschrijving = `Zie [GEHEIM](${D}) en doe het`;
   assert.equal((await t.owner('PATCH', pad, { beschrijving })).status, 200);
   for (const lees of [t.asDeelnemerA, t.asBeheerderA, t.owner, t.asAgentA, t.asDeelnemerA]) {

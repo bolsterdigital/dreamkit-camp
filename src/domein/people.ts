@@ -312,8 +312,16 @@ export const NO_ORG =
  * (SAM-90). By id: an organisation's name can change or be taken by another.
  */
 export const PROEF_ORG = '403384175974940675';
-/** A test address, the whole of it, in the form the administrator's script gives out. */
-const PROEF_ADRES = /^jaapstronks\+proef-[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?@bureaubolster\.nl$/;
+/** The name in a test address: 1 to 30 of a-z, 0-9 and -, without a - at either end. */
+const PROEF_NAAM = '[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?';
+/**
+ * A test address, the whole of it, in one of the two forms the administrator's script gives
+ * out: the first until the end of 2026, kept by accounts that stay, the second since (SAM-162).
+ * Each mailbox goes with its own domain only; the bare mailbox is a person's own address.
+ */
+const PROEF_ADRES = new RegExp(
+  `^(?:jaapstronks\\+proef-${PROEF_NAAM}@bureaubolster\\.nl|jaap\\+proef-${PROEF_NAAM}@jaapstronks\\.nl)$`,
+);
 
 /**
  * The person a Dreamkit ID login is. Known subject: that person, whatever the mail address

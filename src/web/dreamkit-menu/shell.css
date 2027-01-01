@@ -242,14 +242,15 @@
   cursor: not-allowed;
 }
 
-/* 5. Sign-in: the bar, and below it one card near the top. */
+/* 5. Sign-in: the bar, and below it one card near the top. The space beside the text is
+   bounded by the window, so that very large text keeps room for a long word. */
 .dreamkit-login {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   justify-items: center;
   box-sizing: border-box;
-  padding: clamp(2rem, 12vh, 8rem) 1rem 2rem;
+  padding: clamp(2rem, 12vh, 8rem) min(5vw, 1rem) 2rem;
   background: var(--dreamkit-canvas);
 }
 
@@ -257,7 +258,7 @@
   box-sizing: border-box;
   inline-size: 100%;
   max-inline-size: 26rem;
-  padding: 2rem clamp(1rem, 6vw, 1.75rem);
+  padding: 2rem min(6vw, 1.75rem);
   border: 1px solid var(--dreamkit-line);
   border-radius: 12px;
   background: var(--dreamkit-surface);

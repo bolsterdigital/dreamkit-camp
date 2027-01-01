@@ -198,7 +198,8 @@ body { margin: 0; }
 main { inline-size: 100%; max-width: 44rem; margin: 0 auto; padding: 1rem 1rem 4rem; overflow-wrap: anywhere; }
 main:has(> .dreamkit-login) { max-width: none; padding: 0; }
 .dreamkit-login { min-block-size: calc(100dvh - var(--kop-hoogte)); }
-.dreamkit-login .dreamkit-title { margin: 0; }
+/* Hyphenation also splits words that fit on a line of their own (SAM-166). */
+.dreamkit-login .dreamkit-title { margin: 0; hyphens: manual; }
 main .dreamkit-title { margin: 0.5rem 0 1rem; overflow-wrap: anywhere; hyphens: auto; }
 /* A page to read has a larger title than a screen to work in; its headings stay below it. */
 main .leestitel { font-size: clamp(1.75rem, 3.2vw, 2.5rem); line-height: 1.1; letter-spacing: -.03em; }

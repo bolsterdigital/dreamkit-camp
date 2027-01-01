@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { serve } from '@hono/node-server';
 import { chromium, webkit } from 'playwright';
+import { kopijVoor } from '../src/taal/kopij.ts';
 import { PUBLIC_URL, twoProjects } from '../src/testing.ts';
+import { inlogkaartVoor, weigerkaart } from '../src/web/kopbalk.ts';
 
 const scratch = '.scratch/linkerkolom';
 await mkdir(scratch, { recursive: true });
@@ -89,6 +91,48 @@ const heel = (page) =>
         (node) => node.scrollWidth <= node.clientWidth,
       ),
     );
+
+/** Words in the card that run over more than one line, the measurement of the portal (DKP-151). */
+const gebrokenWoorden = (kaart) =>
+  kaart.evaluate((el) => {
+    const gebroken = [];
+    const teksten = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (teksten.nextNode()) {
+      const node = teksten.currentNode;
+      for (const { 0: woord, index } of node.data.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + woord.length);
+        const regels = new Set([...range.getClientRects()].map(({ top }) => Math.round(top)));
+        if (regels.size > 1) gebroken.push(woord);
+      }
+    }
+    return gebroken;
+  });
+
+/** In the title at 200% wider (269px) than the room in the card at 320px (248px). */
+const breder = ['angemeldet'];
+
+/** Every sign-in card of Camp. A refusal after a failed login exists in Dutch only. */
+const kaarten = ['nl', 'en', 'de', 'it'].flatMap((code) => {
+  const { tekst } = kopijVoor(code);
+  const inlogkaart = inlogkaartVoor(tekst, true);
+  return [
+    ['welkom', inlogkaart('Camp', tekst('welcomeDetail'), '/')],
+    ['uitgelogd', inlogkaart(tekst('signedOut'), tekst('signInReturn'), '/')],
+    ['gedeeld', inlogkaart('Dreamkit Camp', tekst('sharedLink'), '/')],
+    ['dicht', inlogkaartVoor(tekst, false)('Camp', tekst('welcomeDetail'), '/')],
+  ].map(([naam, kaart]) => ({ code, naam, html: String(kaart) }));
+});
+for (const [naam, titel, zin] of [
+  ['mislukt', 'Inloggen mislukt', 'Inloggen mislukt; probeer het opnieuw.'],
+  [
+    'geen-toegang',
+    'Geen toegang',
+    'Dit Dreamkit ID heeft geen toegang tot Camp; vraag wie je uitnodigde om je toe te voegen.',
+  ],
+])
+  kaarten.push({ code: 'nl', naam, html: String(weigerkaart(titel, zin)) });
 
 async function proef(engine, browser) {
   const { base, pagina, taak, server, taal } = await start();
@@ -335,6 +379,29 @@ async function proef(engine, browser) {
       await beeld(page, 'inlog-' + width);
       await page.close();
     }
+    // 200% text on the narrowest phone (SAM-166). A visitor gets Dutch, so the other languages
+    // go into the served page.
+    const page = await open('/?publiek', 320);
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    for (const { code, naam, html } of kaarten) {
+      await page.evaluate(
+        ([taal, kaart]) => {
+          document.documentElement.lang = taal;
+          document.querySelector('main').innerHTML = kaart;
+        },
+        [code, html],
+      );
+      const label = `${engine} inlogkaart ${naam} ${code} 200%`;
+      const gebroken = await gebrokenWoorden(page.locator('.dreamkit-login__card'));
+      assert.deepEqual(
+        gebroken.filter((woord) => !breder.includes(woord)),
+        [],
+        label,
+      );
+      assert.ok(await past(page), label + ' schuift opzij');
+      await beeld(page, `inlog-200-${naam}-${code}`);
+    }
+    await page.close();
   }
 
   try {

@@ -3,7 +3,7 @@ import { html } from 'hono/html';
 import { z } from 'zod';
 import type { Taal } from '../taal/profieltaal.ts';
 
-// Vendored from the portal's public v1 contract at d2508a7. Refresh the files together and do
+// Vendored from the portal's public v1 contract at 7564576. Refresh the files together and do
 // not edit the copies here: a change to the shared form starts in the portal.
 export const menuCss = readFileSync(new URL('./dreamkit-menu/menu.css', import.meta.url), 'utf8');
 export const shellCss = readFileSync(new URL('./dreamkit-menu/shell.css', import.meta.url), 'utf8');

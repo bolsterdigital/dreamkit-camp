@@ -128,7 +128,7 @@ export function verzoekOverzicht(
   status: VerzoekStatus | undefined,
   verzoeken: VerzoekRij[],
   overzichtslink: (href: string, titel: string, meta: Html) => Html,
-  moment: (datum: string) => Html,
+  lijstMoment: (iso: string) => Html,
 ) {
   const open = (b: VerzoekRij) => Number(b.verzoek_status !== null && OPEN.has(b.verzoek_status));
   const gesorteerd = [...verzoeken].sort(
@@ -165,7 +165,7 @@ export function verzoekOverzicht(
                     html`${b.verzoek ? html`${kopij.tekst(KORTE_TYPE_LABELS[b.verzoek.type])} · ` : ''}
                       ${b.verzoek_status ? html`${kopij.tekst(verzoekStatusLabels[b.verzoek_status])} · ` : ''}
                       ${kopij.tekst(b.aantal_steun === 1 ? 'requestSupportCountOne' : 'requestSupportCountMany', b.aantal_steun)}
-                      <br />${kopij.html('requestActivity', moment(verloop(b)))}`,
+                      <br />${kopij.html('requestActivity', lijstMoment(verloop(b)))}`,
                   )}
                 </li>`,
             )}

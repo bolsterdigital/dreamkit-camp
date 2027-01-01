@@ -20,8 +20,7 @@ export const campTeksten = {
     'La tua risposta non è ancora stata pubblicata. Vuoi lasciare questa attività?',
   ],
   inboxUnread: ['Ongelezen', 'Unread', 'Ungelesen', 'Da leggere'],
-  inboxNow: ['nu', 'now', 'jetzt', 'ora'],
-  commentNow: ['Zojuist', 'Just now', 'Gerade eben', 'Poco fa'],
+  justNow: ['zojuist', 'just now', 'gerade eben', 'poco fa'],
   inboxReadOpen: [
     'Markeer als gelezen en open',
     'Mark as read and open',
@@ -625,8 +624,8 @@ export const campTeksten = {
   pageUpdatedWithTag: [
     '{0} · bijgewerkt {1}{2}',
     '{0} · updated {1}{2}',
-    '{0} · aktualisiert am {1}{2}',
-    '{0} · aggiornata il {1}{2}',
+    '{0} · aktualisiert {1}{2}',
+    '{0} · aggiornata {1}{2}',
   ],
   noPagesInProject: [
     "In dit project staan nog geen pagina's.",

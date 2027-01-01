@@ -94,6 +94,7 @@ async function checkButtons(buttons, context, minimum) {
       if (box.width < 44 || box.height < 44 || box.left < 0 || box.right > innerWidth) return false;
       const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
       for (let node = text.nextNode(); node; node = text.nextNode()) {
+        if (node.parentElement.closest('.sr-only')) continue;
         for (const word of node.textContent.matchAll(/\S+/g)) {
           const range = document.createRange();
           range.setStart(node, word.index);
@@ -101,13 +102,10 @@ async function checkButtons(buttons, context, minimum) {
           const rects = [...range.getClientRects()];
           if (
             rects.length !== 1 ||
-            rects.some(
-              (r) =>
-                r.left < box.left ||
-                r.right > box.right ||
-                r.top < box.top ||
-                r.bottom > box.bottom,
-            )
+            rects[0].left < box.left ||
+            rects[0].right > box.right ||
+            rects[0].top < box.top ||
+            rects[0].bottom > box.bottom
           )
             return false;
         }

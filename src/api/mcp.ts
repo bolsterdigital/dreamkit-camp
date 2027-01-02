@@ -23,7 +23,7 @@ import { opruim, Weigering } from './opruim.ts';
 import { Slug } from '../domein/projects.ts';
 import {
   BeurtKeuze,
-  CommentBody,
+  BewerkReactieBody,
   ConceptBody,
   EscalationQuery,
   MeldingQuery,
@@ -268,7 +268,7 @@ export const HANDELINGEN: Record<string, Handeling> = {
     route: 'POST /paginas/:id/reacties/:reactie/bewerken',
     titel: 'Reactie bewerken',
     uitleg: 'Een eigen reactie op een pagina binnen vijftien minuten bewerken.',
-    body: CommentBody,
+    body: BewerkReactieBody,
   },
   pagina_reactie_intrekken: {
     route: 'POST /paginas/:id/reacties/:reactie/intrekken',
@@ -316,7 +316,7 @@ export const HANDELINGEN: Record<string, Handeling> = {
     route: 'POST /taken/:id/reacties/:reactie/bewerken',
     titel: 'Reactie bewerken',
     uitleg: 'Een eigen reactie op een taak binnen vijftien minuten bewerken.',
-    body: CommentBody,
+    body: BewerkReactieBody,
   },
   taak_reactie_intrekken: {
     route: 'POST /taken/:id/reacties/:reactie/intrekken',

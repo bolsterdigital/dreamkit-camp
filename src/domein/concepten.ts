@@ -19,7 +19,7 @@ import type { Ctx } from './events.ts';
 import { paginaKwestie, taakKwestie } from './kwestie.ts';
 import { replyPassage } from './passages.ts';
 import type { Principal } from '../toegang/principal.ts';
-import { plaatsPaginaReactie } from './reacties.ts';
+import { begrensReactie, plaatsPaginaReactie } from './reacties.ts';
 import { addComment } from './tasks.ts';
 import { beurtVan, verlegt, type Beurt } from './aan-zet.ts';
 
@@ -192,10 +192,11 @@ export function wijzigConcept(
 ) {
   return tx(ctx.db, () => {
     const row = find(ctx, id);
+    const oud = String(row.tekst);
     run(
       ctx.db,
       'UPDATE concepten SET tekst = ?, verlegt_beurt = ?, gewijzigd = ? WHERE id = ?',
-      herstelVerwijzingen(tekst, String(row.tekst), ctx.zicht),
+      begrensReactie(herstelVerwijzingen(tekst, oud, ctx.zicht), oud),
       verlegt(beurtBij(row, beurt)),
       ctx.now,
       id,
@@ -217,7 +218,8 @@ export function plaatsConcept(
 ) {
   return tx(ctx.db, () => {
     const row = find(ctx, id);
-    const text = herstelVerwijzingen(tekst ?? String(row.tekst), String(row.tekst), ctx.zicht);
+    const oud = String(row.tekst);
+    const text = begrensReactie(herstelVerwijzingen(tekst ?? oud, oud, ctx.zicht), oud);
     const beurt = beurtBij(row, keuze);
     const taak = row.taak_id as string | null;
     const pagina = row.pagina_id as string | null;

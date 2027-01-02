@@ -1,7 +1,7 @@
 {
   "ceilings": {
     "scripts/verifieer-passagegesprekken.mjs": 1301,
-    "src/toegang/access.ts": 1041,
+    "src/toegang/access.ts": 1036,
     "src/web/passages.js": 1460,
     "src/web/web.test.ts": 1529,
     "src/web/web.ts": 3765

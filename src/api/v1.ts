@@ -14,6 +14,7 @@ import {
   KlaarMeldenBody,
   NoteBody,
   PersonRef,
+  ReactieTekst,
   Text,
   Title,
   VRAAG_INVOER_MAX,
@@ -219,7 +220,7 @@ export const NewPagina = z
   })
   .strict();
 export const VerzoekStatusBody = z
-  .object({ status: z.enum(VERZOEK_STATUSSEN), reden: Text.optional() })
+  .object({ status: z.enum(VERZOEK_STATUSSEN), reden: ReactieTekst.optional() })
   .strict();
 export const SamenvattingBody = z.object({ tekst: Text }).strict();
 export const BevestigBody = z.object({ samenvatting_op: z.string().min(1).max(40) }).strict();
@@ -285,10 +286,16 @@ export const PatchTask = NewTask.omit({ project: true })
   .strict();
 export const UitstelBody = z.object({ deadline: IsoDate, tekst: Text.trim().min(1) }).strict();
 export const BehandelUitstelBody = z
-  .object({ verzoek: z.number().int().positive(), antwoord: Text.trim().min(1).optional() })
+  .object({ verzoek: z.number().int().positive(), antwoord: ReactieTekst.min(1).optional() })
   .strict();
-export const CommentBody = z
-  .object({ tekst: Text.refine((s) => s.trim(), 'mag niet leeg zijn') })
+export const CommentBody = z.object({ tekst: ReactieTekst.min(1, 'mag niet leeg zijn') }).strict();
+/** An edit of a comment or a concept: its length counts as it is stored (begrensReactie). */
+export const BewerkReactieBody = z
+  .object({
+    tekst: Text.trim()
+      .min(1, 'mag niet leeg zijn')
+      .describe('De hele nieuwe tekst, hooguit 10.000 tekens zoals hij wordt opgeslagen.'),
+  })
   .strict();
 /** Follow a task or not (SAM-60, volgen.ts): the caller's own choice. */
 export const VolgenBody = z.object({ volgen: z.boolean() }).strict();
@@ -308,7 +315,7 @@ export const BeurtKeuze = z
 export const TaskCommentBody = MentionCommentBody.extend({ beurt: BeurtKeuze.optional() }).strict();
 export const PassageReplyBody = z
   .object({
-    tekst: Text.trim().min(1, 'mag niet leeg zijn'),
+    tekst: ReactieTekst.min(1, 'mag niet leeg zijn'),
     vermeldingen: z.array(z.number().int().positive()).max(100).optional(),
   })
   .strict();
@@ -337,10 +344,10 @@ function geenVermeldingInConcept(vermeldingen?: readonly number[]) {
   if (vermeldingen?.length)
     throw invalid('een concept vermeldt niemand: vermeld bij het plaatsen', 'vermeldingen');
 }
-export const ConceptBody = CommentBody.extend({ beurt: BeurtKeuze.optional() }).strict();
+export const ConceptBody = BewerkReactieBody.extend({ beurt: BeurtKeuze.optional() }).strict();
 export const PlaatsConceptBody = z
   .object({
-    tekst: Text.refine((s) => s.trim(), 'mag niet leeg zijn').optional(),
+    tekst: BewerkReactieBody.shape.tekst.optional(),
     beurt: BeurtKeuze.optional(),
   })
   .strict();
@@ -754,12 +761,12 @@ export function v1App(opts: V1Options) {
       geenVermeldingInConcept(vermeldingen);
       const doel = { soort: 'pagina', pagina: id } as const;
       return c.json(
-        write(c, (ctx) => maakConcept(ctx, doel, tekst.trim(), publicUrl)),
+        write(c, (ctx) => maakConcept(ctx, doel, tekst, publicUrl)),
         201,
       );
     }
     write(c, (ctx) => {
-      const reactie = plaatsPaginaReactie(ctx, id, tekst.trim(), vermeldingen);
+      const reactie = plaatsPaginaReactie(ctx, id, tekst, vermeldingen);
       if (afbeelding) bewaarReactieAfbeelding(db, reactie, afbeelding);
     });
     return c.json({ ok: true }, 201);
@@ -773,7 +780,7 @@ export function v1App(opts: V1Options) {
     for (const actie of ['bewerken', 'intrekken'] as const)
       app.post(`/${doel}/:id/reacties/:reactie/${actie}`, async (c) => {
         const id = Id.parse(c.req.param('id'));
-        const tekst = actie === 'bewerken' ? (await body(c, CommentBody)).tekst.trim() : null;
+        const tekst = actie === 'bewerken' ? (await body(c, BewerkReactieBody)).tekst : null;
         write(c, (ctx) => veranderReactie(ctx, doel, id, c.req.param('reactie'), tekst));
         return c.json({ ok: true });
       });
@@ -788,12 +795,12 @@ export function v1App(opts: V1Options) {
       geenVermeldingInConcept(vermeldingen);
       const doel = { soort: 'taak', taak: id } as const;
       return c.json(
-        write(c, (ctx) => maakConcept(ctx, doel, tekst.trim(), publicUrl, beurt)),
+        write(c, (ctx) => maakConcept(ctx, doel, tekst, publicUrl, beurt)),
         201,
       );
     }
     write(c, (ctx) => {
-      const reactie = addComment(ctx, id, tekst.trim(), vermeldingen, beurt);
+      const reactie = addComment(ctx, id, tekst, vermeldingen, beurt);
       if (afbeelding) bewaarReactieAfbeelding(db, reactie, afbeelding);
     });
     return c.json(detail(id, c), 201);
@@ -852,13 +859,13 @@ export function v1App(opts: V1Options) {
   app.patch('/concepten/:concept', async (c) => {
     const id = ConceptId.parse(c.req.param('concept'));
     const { tekst, beurt } = await body(c, ConceptBody);
-    return c.json(write(c, (ctx) => wijzigConcept(ctx, id, tekst.trim(), publicUrl, beurt)));
+    return c.json(write(c, (ctx) => wijzigConcept(ctx, id, tekst, publicUrl, beurt)));
   });
   app.post('/concepten/:concept/plaatsen', async (c) => {
     const id = ConceptId.parse(c.req.param('concept'));
     const { tekst, beurt } = await body(c, PlaatsConceptBody);
     return c.json(
-      write(c, (ctx) => plaatsConcept(ctx, c.env.principal, id, tekst?.trim(), beurt)),
+      write(c, (ctx) => plaatsConcept(ctx, c.env.principal, id, tekst, beurt)),
       201,
     );
   });

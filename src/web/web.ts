@@ -36,7 +36,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { html, raw } from 'hono/html';
 import type { HtmlEscapedString } from 'hono/utils/html';
-import { TEXT_MAX, VRAAG_INVOER_MAX, VRAAG_MAX } from '../api/bodies.ts';
+import { invoerMax, REACTIE_MAX, TEXT_MAX, VRAAG_MAX } from '../api/bodies.ts';
 import { inlogkaartVoor, kaleKopbalk, kopbalk } from './kopbalk.ts';
 import { linkerkolom } from './kolom.ts';
 import { dashGrants, revokeDashGrant, startDashGrant } from '../api/dash.ts';
@@ -92,7 +92,7 @@ import { werkidentiteit } from './werkidentiteit.ts';
 import { werkVersiePad, paginaOpslagRoutes } from './pagina-opslaan.ts';
 import { startpagina } from './startpagina.ts';
 import { makerOf } from '../meldingen/meldingen.ts';
-import { CITAAT_DICHT, heeftPlaatshouder, leesbareVerwijzingen } from '../blocks/verwijzing.ts';
+import { CITAAT_DICHT, leesbareVerwijzingen } from '../blocks/verwijzing.ts';
 import {
   mentionMarkdown,
   mentionPositions,
@@ -917,7 +917,7 @@ export function webApp(opts: WebOptions) {
                 id="${veld}"
                 name="tekst"
                 rows="4"
-                maxlength="${TEXT_MAX}"
+                maxlength="${invoerMax(err?.tekst ?? k.tekst, REACTIE_MAX)}"
                 required
                 ${err ? html`aria-invalid="true" aria-describedby="${veld}-fout"` : ''}
               >
@@ -977,7 +977,7 @@ ${err?.tekst ?? k.tekst}</textarea>
         id="${id}"
         name="tekst"
         rows="4"
-        maxlength="${TEXT_MAX}"
+        maxlength="${invoerMax(text, REACTIE_MAX)}"
         required
         ${
           mention
@@ -1290,7 +1290,7 @@ ${text}</textarea>`;
               id="afhandelen-tekst"
               name="tekst"
               rows="3"
-              maxlength="${TEXT_MAX}"
+              maxlength="${REACTIE_MAX}"
               aria-describedby="${form?.veld === 'afhandelen' ? 'afhandelen-fout ' : ''}afhandelen-hint"
               ${gesloten || !beheerder ? 'required' : ''}
               ${form?.veld === 'afhandelen' ? html`aria-invalid="true"` : ''}
@@ -1406,7 +1406,7 @@ ${typed('afhandelen')}</textarea>
                   id="klaar-tekst"
                   name="tekst"
                   rows="3"
-                  maxlength="${TEXT_MAX}"
+                  maxlength="${REACTIE_MAX}"
                   ${linkFout ? '' : invalid('klaar-melden')}
                 >
 ${typed('klaar-melden')}</textarea>
@@ -1456,7 +1456,7 @@ ${typed('klaar-melden')}</textarea>
                       name="antwoord"
                       id="uitstel-antwoord"
                       rows="3"
-                      maxlength="${TEXT_MAX}"
+                      maxlength="${REACTIE_MAX}"
                       required
                     >
 ${typed('uitstel')}</textarea>
@@ -2002,7 +2002,7 @@ ${form?.status === 409 ? '' : (form?.citaat ?? '')}</textarea>
           id="${id}-tekst"
           name="tekst"
           rows="4"
-          maxlength="${TEXT_MAX}"
+          maxlength="${REACTIE_MAX}"
           required
           data-mention-text
           aria-describedby="${id}-hint${form ? ` ${id}-fout` : ''}"
@@ -3103,7 +3103,7 @@ ${geweigerdAntwoordOmTeKopieren}</textarea>
             type="text"
             name="vraag"
             id="taak-vraag"
-            maxlength="${heeftPlaatshouder(invoer.vraag) ? VRAAG_INVOER_MAX : VRAAG_MAX}"
+            maxlength="${invoerMax(invoer.vraag, VRAAG_MAX)}"
             aria-describedby="taak-vraag-hint"
             value="${invoer.vraag}"
           />

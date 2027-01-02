@@ -128,6 +128,7 @@ import {
 } from '../domein/tasks.ts';
 import {
   BehandelUitstelBody,
+  BewerkReactieBody,
   CommentBody,
   ConceptBody,
   ConceptId,
@@ -533,7 +534,7 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
     return r.c.json(
       r.write(() => {
         requireConceptOwner(r);
-        return wijzigConcept(r.ctx(), id, tekst.trim(), publicUrl, beurt);
+        return wijzigConcept(r.ctx(), id, tekst, publicUrl, beurt);
       }),
     );
   });
@@ -544,7 +545,7 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
     return r.c.json(
       r.write(() => {
         requireConceptOwner(r);
-        return plaatsConcept(r.ctx(), r.p, id, tekst?.trim(), beurt);
+        return plaatsConcept(r.ctx(), r.p, id, tekst, beurt);
       }),
       201,
     );
@@ -931,7 +932,7 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
     r.write(() => {
       allowPagina(r, id);
       controleerAfbeelding(afbeelding, isSessionOwner(db, r.p));
-      const reactie = plaatsPaginaReactie(r.ctx(), id, tekst.trim(), vermeldingen);
+      const reactie = plaatsPaginaReactie(r.ctx(), id, tekst, vermeldingen);
       if (afbeelding) bewaarReactieAfbeelding(db, reactie, afbeelding);
     });
     return r.c.json({ ok: true }, 201);
@@ -940,7 +941,7 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
     for (const actie of ['bewerken', 'intrekken'] as const)
       route('POST', `/${doel}/:id/reacties/:reactie/${actie}`, async (r) => {
         const id = Id.parse(param(r.c, 'id'));
-        const tekst = actie === 'bewerken' ? (await body(r.c, CommentBody)).tekst.trim() : null;
+        const tekst = actie === 'bewerken' ? (await body(r.c, BewerkReactieBody)).tekst : null;
         if (doel === 'paginas') allowPagina(r, id);
         else allowTask(r, id);
         tx(db, () => veranderReactie(r.ctx(), doel, id, param(r.c, 'reactie'), tekst));
@@ -980,21 +981,15 @@ export function accessApp({ db, clock, publicUrl, timeZone, gerichtDelen }: Acce
       const comment = () => {
         // Who is mentioned must see the task (reactievermeldingen.ts), checked in this transaction.
         controleerAfbeelding(afbeelding, isSessionOwner(db, r.p));
-        const reactie = addComment(r.ctx(), id, tekst.trim(), vermeldingen, beurt);
+        const reactie = addComment(r.ctx(), id, tekst, vermeldingen, beurt);
         if (afbeelding) bewaarReactieAfbeelding(db, reactie, afbeelding);
         return { id };
       };
       if (isDash(r.p))
-        dashCommand(
-          db,
-          r.p,
-          r.c.req.header('Idempotency-Key'),
-          ['reactie', id, tekst.trim()],
-          () => {
-            checkTaskRevision(r.c.req.header('If-Match'), taak.revisie);
-            return comment();
-          },
-        );
+        dashCommand(db, r.p, r.c.req.header('Idempotency-Key'), ['reactie', id, tekst], () => {
+          checkTaskRevision(r.c.req.header('If-Match'), taak.revisie);
+          return comment();
+        });
       else comment();
       return detail(id, rol, r.p);
     });

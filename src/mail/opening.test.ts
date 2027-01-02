@@ -248,6 +248,83 @@ test('each side of an apostrophe in a name stays in too, from two letters', asyn
   );
 });
 
+test('an apostrophe that Unicode calls a letter is one too, and a blank letter is a space', async (t) => {
+  const { schrijver, gevraagd } = claude();
+  const w = await world(t, schrijver);
+  for (const [naam, email] of [
+    ["Sean O'Brien", 'sb@example.org'],
+    // The same the other way round: such a letter in the name, a straight one in the text.
+    ['Ruud d\ua78cHondt', 'rh@example.org'],
+  ])
+    assert.equal((await w.owner('POST', '/v1/personen', { naam, email })).status, 201, naam);
+  const letters = [
+    ...'\u02b9\u02ba\u02bb\u02bc\u02bd\u02be\u02bf\u02c8\u02ca\u02cb\u02ee',
+    ...'\u0374\u0559\u07f4\u07f5\ua78b\ua78c',
+  ];
+  const gevallen: [string, string][] = [
+    [letters.map((a) => `O${a}Brien`).join(', '), letters.map(() => '(name)').join(', ')],
+    [letters.map((a) => `x${a}brien`).join(', '), letters.map(() => "x'(name)").join(', ')],
+    ["d'Hondt, Hondt en d\u02b9hondts plan", '(name), (name) en (name) plan'],
+    ['Brien\u3164belt, \uffa0Brien\u1160, \u115fHondt', '(name) belt, (name) , (name)'],
+  ];
+  for (const [i, [titel]] of gevallen.entries())
+    await w.taak({ titel, deadline: `2026-12-${10 + i}` });
+  assert.equal((await w.tick()).length, 1);
+  const { items } = JSON.parse(JSON.parse(gevraagd[0]!.body).messages[0].content);
+  assert.deepEqual(
+    items.map((item: { title: string }) => item.title),
+    gevallen.map(([, verwacht]) => verwacht),
+  );
+});
+
+test('dell, dall and degl are an article before a vowel, and a name on their own', async (t) => {
+  const titels = [
+    'Dell belt morgen, Dells plan, Dell’s plan, DELL',
+    "Dell'll call, Dell'd like it, 'Dell'",
+    'il tema dell’arte, DALL’INIZIO, degl’altri, dell’Èremo, dell’hotel',
+    'Dell’Acqua, dell’acqua, Acqua, Dall’Oglio',
+  ];
+  const acqua = ['Lia Dell’Acqua', 'la@example.org'];
+  const dell = ['Michael Dell', 'md@example.org'];
+  const arte = "il tema dell'arte, DALL'INIZIO, degl'altri, dell'Èremo, dell'hotel";
+  for (const [namen, verwacht] of [
+    // Nobody is called Dell: it stays, and only the other side of the apostrophe is a name.
+    [
+      [acqua],
+      [
+        "Dell belt morgen, Dells plan, Dell's plan, DELL",
+        "Dell'll call, Dell'd like it, 'Dell'",
+        arte,
+        "(name), (name), (name), Dall'Oglio",
+      ],
+    ],
+    // Somebody is, and the article still stays.
+    [
+      [acqua, dell],
+      [
+        '(name) belt morgen, (name) plan, (name) plan, (name)',
+        "(name)'ll call, (name)'d like it, '(name)'",
+        arte,
+        "(name), (name), (name), Dall'Oglio",
+      ],
+    ],
+  ] as const) {
+    const { schrijver, gevraagd } = claude();
+    const w = await world(t, schrijver);
+    for (const [naam, email] of namen)
+      assert.equal((await w.owner('POST', '/v1/personen', { naam, email })).status, 201, naam);
+    for (const [i, titel] of titels.entries())
+      await w.taak({ titel, deadline: `2026-12-${10 + i}` });
+    assert.equal((await w.tick()).length, 1);
+    const { items } = JSON.parse(JSON.parse(gevraagd[0]!.body).messages[0].content);
+    assert.deepEqual(
+      items.map((item: { title: string }) => item.title),
+      verwacht,
+    );
+    t.mock.restoreAll();
+  }
+});
+
 test('no call without the switch, without an organisation, or for a single point', async (t) => {
   for (const opening of [false, null]) {
     const { schrijver, gevraagd } = claude();
@@ -459,6 +536,12 @@ test('an answer passes only as plain text with the right number and nothing to c
     'Er wachten 2 punten op je. Bel 06\uff701234\uff705678 nu.',
     'Er wachten 2 punten op je. Bel 06ʼ1234ʼ5678 nu.',
     'Er wachten 2 punten op je. Bel 06123\u316445678 nu.',
+    // Two blank letters are no word, and one has no place anywhere.
+    'Er wachten 2 punten op je. Bel 06123\u3164\u316445678 nu.',
+    'Er wachten 2 punten op je. Bel 06123\u1160\u116045678 nu.',
+    'Er wachten 2 punten op je. Bel 06123\u115f\u116045678 nu.',
+    'Er wachten 2 punten op je. Bel 06123\uffa0\uffa045678 nu.',
+    'Er wachten 2 punten op je. Begin met de\u3164poster nu.',
     // Digits of another script.
     'Er wachten 2 punten op je. Bel ٠٦١٢٣٤٥٦٧٨ nu.',
     'Er wachten 2 punten op je. Bel ０６１２３４５６７８ nu.',

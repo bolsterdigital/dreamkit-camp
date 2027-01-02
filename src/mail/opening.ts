@@ -54,8 +54,16 @@ function magNaarModel(db: Db, projecten: number[]): boolean {
 /** Words of a name that are no name: on their own they stay in the text. */
 const TUSSENVOEGSEL = new Set(
   `van de der den het ten ter te von zu und di da del della la le el al bin en
-   in op aan uit voor tot bij onder over dell dall degl`.split(/\s+/),
+   in op aan uit voor tot bij onder over`.split(/\s+/),
 );
+/**
+ * An Italian article with its apostrophe, as in dell'arte: no name there, but in Michael Dell it
+ * is. An article loses its vowel before another only, so the 'll of Dell'll is no such word.
+ */
+const LIDWOORD = 'dell|dall|degl';
+const VOOR_KLINKER = "'[aeiouhàèéìòù]";
+const LIDWOORD_IN_NAAM = new RegExp(`(?<![\\p{L}\\p{N}])(?:${LIDWOORD})(?=${VOOR_KLINKER})`, 'giu');
+const LIDWOORD_ALS_NAAM = new RegExp(`^(?:${LIDWOORD})$`, 'iu');
 /** A part of a name counts with two letters or more: not the 't of in 't Veld. */
 const letters = (deel: string) => deel.replace(/[^\p{L}\p{N}]/gu, '').length;
 const letterlijk = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -71,12 +79,20 @@ function naamPatroon(db: Db): RegExp {
   for (const { naam } of all(db, 'SELECT naam FROM personen')) {
     const heel = zichtbaar(String(naam)).trim();
     const woorden = heel.split(/[^\p{L}\p{N}'-]+/u);
-    const delen = woorden.flatMap((woord) => [woord, ...woord.split('-'), ...woord.split(/[-']/)]);
+    const delen = woorden.flatMap((woord) => [
+      woord,
+      ...woord.split('-'),
+      ...woord.replace(LIDWOORD_IN_NAAM, '').split(/[-']/),
+    ]);
     if (heel) namen.add(heel);
     for (const deel of delen)
       if (letters(deel) > 1 && !TUSSENVOEGSEL.has(deel.toLowerCase())) namen.add(deel);
   }
-  const lijst = [...namen].sort((a, b) => b.length - a.length).map(letterlijk);
+  const lijst = [...namen]
+    .sort((a, b) => b.length - a.length)
+    .map((naam) =>
+      LIDWOORD_ALS_NAAM.test(naam) ? `${naam}(?!${VOOR_KLINKER})` : letterlijk(naam),
+    );
   // Without names nothing matches.
   return new RegExp(
     `(?<![\\p{L}\\p{N}])(?:${lijst.join('|') || '(?!)'})(?:'?s)?(?![\\p{L}\\p{N}])`,
@@ -84,16 +100,22 @@ function naamPatroon(db: Db): RegExp {
   );
 }
 
+/** The letters that show nothing, after NFKC: U+3164 and U+FFA0 are U+1160 by then. */
+const BLANCO = /[\u115f\u1160]/g;
+
 /**
  * One way to write a character, and none that does not show. An apostrophe is the straight one,
  * whatever keyboard or word processor made it: a name and a text have to agree on it. That goes
- * for U+02BB too, which Unicode calls a letter.
+ * for the ones Unicode calls a letter too, which would make one word of both sides. A blank
+ * letter is a space.
  */
 const zichtbaar = (s: string) =>
   s
-    .replace(/[’‘‛ʼʻ′´`]/g, "'")
+    .replace(/[’‘‛′´`]/g, "'")
+    .replace(/[\u02b9-\u02bf\u02c8\u02ca\u02cb\u02ee\u0374\u0559\u07f4\u07f5\ua78b\ua78c]/g, "'")
     .normalize('NFKC')
-    .replace(/\p{Cf}/gu, '');
+    .replace(/\p{Cf}/gu, '')
+    .replace(BLANCO, ' ');
 
 const VERWIJZING = new RegExp(`!?${NEUTRAAL.source}`, 'g');
 
@@ -178,6 +200,7 @@ export function keur(antwoord: string, { items_total }: Bron): string | undefine
     tekst.length >= 20 &&
     tekst.length <= 320 &&
     !/[\p{C}\p{Zl}\p{Zp}]/u.test(tekst) &&
+    gelezen.search(BLANCO) < 0 &&
     !/[<>[\]{}()|\\/`*_#@~^=]/.test(gelezen) &&
     !/[\p{L}\p{N}][.。․]\p{L}{2,}/u.test(gelezen) &&
     // A number to call has six digits or more.
